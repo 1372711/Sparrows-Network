@@ -1,0 +1,62 @@
+#!/bin/sh
+# sparrows-name: the name this unit's page node announces (Sparrows Tao, "Your own node").
+#   sparrows-name                    the name it announces now, and how it is set
+#   sparrows-name "<name>"           your name, then the unit's in brackets:  "<name> (tree-53d0)"
+#   sparrows-name "<name>" alone     your name alone, as written:             "<name>"
+#   sparrows-name default            back to "Sparrows-Network (tree-53d0)"
+# A name: 1 to 48 characters; | & \ ( ) " are left out. Kept in own/name next to the node's identity
+# (inside the locked /home when there is one), so an update keeps it. The page node restarts to take it.
+# The choice of "alone" was decided 2026-12-20: in brackets, the unit's name ends with its MAC's last
+# digits, which anyone near the house can read off its radio. A node seen from far away (through an
+# uplink to a hub) is better without it. Without brackets, two nodes can carry the same name: people
+# then tell them apart by their address (the hash), which is what Reticulum goes by anyway.
+# Status: NOT YET TESTED on a unit. Tried 2026-12-20 on a laptop with busybox and stand-ins.
+
+R=${SPARROWS_NAME_ROOT:-}                  # tests only: a folder that stands for /
+die() { echo "$*" >&2; exit 1; }
+[ -n "$R" ] || [ "$(id -u)" = 0 ] || die "Run it as root."
+[ -n "$R" ] || [ -x /etc/init.d/nomadnet ] || die "This unit has no page node."
+
+# The node's folder: /home/nomadnetwork on a Pi whose locked /home is set up, else /etc/nomadnetwork
+D=$R/etc/nomadnetwork
+if [ -z "$R" ] && [ -x /usr/sbin/sparrows-home ]; then
+	D=$(/usr/sbin/sparrows-home dir nomadnetwork) || die "/home is locked: open it first (sparrows-unlock), then again."
+fi
+F=$D/own/name
+
+now() {
+	sed -n 's/^  node_name = "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$D/config" 2>/dev/null | head -n 1
+}
+restart() {
+	chown -R rns:rns "$D/own" 2>/dev/null
+	[ -n "$R" ] || /etc/init.d/nomadnet restart
+	[ -n "$R" ] || sleep 2
+	echo "Announced as: $(now)"
+	echo "It announces the new name now; a device that missed it sees it within 30 minutes."
+}
+
+case "${1:-}" in
+	'')
+		echo "Announced as: $(now)"
+		if [ ! -s "$F" ]; then echo "Set by: nobody (the standard name). Change it: sparrows-name \"<name>\" [alone]"
+		elif [ "$(sed -n 2p "$F" | tr -d '\r ')" = alone ]; then echo "Set by: $F, your name alone"
+		else echo "Set by: $F, your name then the unit's"; fi ;;
+	default)
+		rm -f "$F"
+		restart ;;
+	-h|--help|help)
+		sed -n '2,7s/^# \{0,1\}//p' "$0" ;;
+	*)
+		N=$(printf '%s' "$1" | tr -d '\r\n|&\\()"' | sed 's/^ *//; s/ *$//')
+		[ -n "$N" ] || die "That name is empty once | & \\ ( ) \" are left out. Nothing changed."
+		[ "${#N}" -le 48 ] || die "48 characters at most (this one has ${#N}). Nothing changed."
+		case "${2:-}" in
+			'') A='' ;;
+			alone) A=alone ;;
+			*) die "After the name: nothing, or alone. Nothing changed." ;;
+		esac
+		mkdir -p "$D/own" || exit 1
+		if [ -n "$A" ]; then printf '%s\n%s\n' "$N" "$A" > "$F.new"; else printf '%s\n' "$N" > "$F.new"; fi
+		mv -f "$F.new" "$F"
+		restart ;;
+esac
