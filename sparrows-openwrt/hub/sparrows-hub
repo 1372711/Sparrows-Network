@@ -1,0 +1,306 @@
+#!/usr/bin/env bash
+# sparrows-hub: the villages' hub on a VPS (Sparrows Tao, "An uplink to a hub"). Decided 2026-12-20.
+# A WireGuard tunnel that only the nests' keys open, and a Reticulum relay (rnsd) that listens inside it
+# and keeps a few links to the public Reticulum network, found by Reticulum's interface discovery.
+# For a Debian or Ubuntu VPS with systemd, run as root from the kit (it reads ../tree/role.conf):
+#   sparrows-hub install [port]     WireGuard (UDP port, 51820 when left out) and rnsd, started at boot.
+#                                   Run again after a new kit: it updates Reticulum, keeps the rest
+#   sparrows-hub line               the line to type on each nest:  sparrows-uplink hub ...
+#   sparrows-hub add <nest key>     let a nest in (the key sparrows-uplink hub printed on the nest)
+#   sparrows-hub remove <nest key>  shut a nest out (a lost or stolen nest, a nest made again)
+#   sparrows-hub list               the nests, and when each last spoke
+#   sparrows-hub status             the services, the tunnel, Reticulum's links
+#   sparrows-hub uninstall          stop it and remove what install made (asks first)
+# Only the tunnel's UDP port is open to the Internet: Reticulum listens on the tunnel's address only.
+# The VPS's own firewall is left as it is: if it has one, open that UDP port, and Reticulum's TCP port
+# on the tunnel only (install says how).
+# Status: NOT YET TESTED on a VPS. Tried 2026-12-20 in a Debian container, with WireGuard and systemd
+# stood in for.
+
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+R=${SPARROWS_HUB_ROOT:-}                         # tests only: a folder that stands for /
+WGIF=wg-sparrows
+WGCONF=$R/etc/wireguard/$WGIF.conf
+STATE=$R/etc/sparrows-hub                        # hub.conf: the tunnel's prefix and port
+LIB=$R/var/lib/sparrows-hub                      # rnsd's home: its config and storage (its identity)
+RNSDIR=$LIB/reticulum
+PY=$R/opt/sparrows-hub/python                    # Reticulum, unpacked from its pinned wheel
+UNIT=$R/etc/systemd/system/sparrows-hub.service
+USER_=rns
+HUBPORT=4242                                     # Reticulum, inside the tunnel only
+ROLECONF=${SPARROWS_ROLECONF:-$HERE/../tree/role.conf}
+
+die() { echo "$*" >&2; exit 1; }
+say() { echo "$*"; }
+need_root() { [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "Run it as root (sudo $0 ${1:-})."; }
+run() { if [ -n "$R" ]; then echo "  (test) $*"; else "$@"; fi; }
+
+# A WireGuard key: 44 characters of base64 ending with =
+key_ok() { [[ "$1" =~ ^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$ ]]; }
+# A nest's address in the tunnel: the prefix, then the first 64 bits of the sha256 of its key
+# (sparrows-uplink on the nest does the same)
+iid() { printf '%s' "$1" | sha256sum | cut -c1-16 | sed 's/..../&:/g; s/:$//'; }
+load() {
+	[ -f "$STATE/hub.conf" ] || die "Not installed yet: sparrows-hub install"
+	PREFIX=$(sed -n 's/^PREFIX=//p' "$STATE/hub.conf"); PORT=$(sed -n 's/^PORT=//p' "$STATE/hub.conf")
+	[[ "$PREFIX" =~ ^fd[0-9a-f]{2}(:[0-9a-f]{1,4}){3}$ ]] && [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || die "$STATE/hub.conf is damaged"
+}
+hubkey() { sed -n 's/^PrivateKey *= *//p' "$WGCONF" | head -n 1 | wg pubkey; }
+
+# ---------------------------------------------------------------- install
+wheel() {      # Reticulum's wheel, as the units pin it: version and sha256 from tree/role.conf
+	local H U F
+	[ -f "$ROLECONF" ] || die "No $ROLECONF: run this from the kit (sparrows-openwrt/hub/), where tree/role.conf is next to it."
+	read -r H U < <(grep -oE '[0-9a-f]{64} +https://[^ ]*/rns-[0-9][^ /]*\.whl' "$ROLECONF" | head -n 1)
+	[ -n "${U:-}" ] || die "No Reticulum (rns) wheel in $ROLECONF"
+	if [ -f "$PY/.wheel" ] && [ "$(cat "$PY/.wheel")" = "$H" ]; then say "Reticulum: ${U##*/}, already there"; return 0; fi
+	F=$(mktemp)
+	curl -fsSL -o "$F" "$U" || { rm -f "$F"; die "Could not download $U"; }
+	echo "$H  $F" | sha256sum -c --quiet - || { rm -f "$F"; die "The wheel's sha256 is not the one in tree/role.conf: not installed"; }
+	rm -rf "$PY.new" && mkdir -p "$PY.new"
+	python3 -I -m zipfile -e "$F" "$PY.new/"
+	rm -f "$F"
+	echo "$H" > "$PY.new/.wheel"
+	rm -rf "$PY" && mv "$PY.new" "$PY"
+	chmod -R go-w "$PY"
+	say "Reticulum: ${U##*/} (sha256 checked)"
+}
+
+rns_config() {
+	cat <<EOF
+# The villages' hub (sparrows-hub install, decided 2026-12-20). Sparrows Tao, "An uplink to a hub".
+[reticulum]
+  enable_transport = Yes          # it relays: between the villages, and between them and the world
+  share_instance = Yes            # rnstatus and the other tools on this VPS use this rnsd
+
+  # The world: Reticulum finds public entry points in the announces it hears (interface discovery)
+  # and keeps a few links to them, dropping and replacing them as they come and go. 2 or 3 suit a
+  # home node, 5 or 6 a node between two networks like this one; more wastes others' capacity
+  discover_interfaces = Yes
+  autoconnect_discovered_interfaces = 5
+  autoconnect_interface_mode = boundary
+
+[logging]
+  loglevel = 2                    # errors only: the hub remembers as little as possible
+
+[interfaces]
+  # The nests, through the tunnel: only a key added with sparrows-hub add reaches this address.
+  # gateway: the hub looks for paths the villages ask for, and passes the world's announces to them
+  # (both ways on the village's Wi-Fi, decided 2026-12-20; a nest keeps them off LoRa)
+  [[Sparrows nests]]
+    type = TCPServerInterface
+    enabled = yes
+    listen_ip = $PREFIX::1
+    listen_port = $HUBPORT
+    mode = gateway
+
+  # A first door to the public network, used only until enough discovered entry points are linked
+  # (bootstrap_only), and again if they all go. Another one, or several: any public TCP entry point
+  # (rmap.world, directory.rns.recipes list them). Not yet tested
+  [[Bootstrap]]
+    type = TCPClientInterface
+    enabled = yes
+    target_host = amsterdam.connect.reticulum.network
+    target_port = 4251
+    mode = boundary
+    bootstrap_only = yes
+EOF
+}
+
+unit_file() {
+	cat <<EOF
+# The villages' hub: Reticulum (sparrows-hub install). Sparrows Tao, "An uplink to a hub"
+[Unit]
+Description=Sparrows hub (Reticulum, inside the WireGuard tunnel $WGIF)
+After=network-online.target wg-quick@$WGIF.service
+Wants=network-online.target
+BindsTo=wg-quick@$WGIF.service
+
+[Service]
+User=$USER_
+Group=$USER_
+Environment=PYTHONPATH=/opt/sparrows-hub/python
+ExecStart=/usr/bin/python3 -m RNS.Utilities.rnsd --config /var/lib/sparrows-hub/reticulum -s
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/sparrows-hub
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+cmd_install() {
+	local P=${1:-51820} K
+	need_root install
+	[[ "$P" =~ ^[0-9]{1,5}$ ]] && [ "$P" -ge 1 ] && [ "$P" -le 65535 ] || die "The port is a number, 1 to 65535."
+	[ -n "$R" ] || command -v apt-get >/dev/null || die "This script is for Debian or Ubuntu (apt-get). On another system, follow the Tao's steps by hand."
+	[ -n "$R" ] || command -v systemctl >/dev/null || die "This script needs systemd."
+	say "1. Packages: WireGuard, Python 3 and its cryptography library"
+	if [ -z "$R" ]; then
+		DEBIAN_FRONTEND=noninteractive apt-get install -y -q wireguard-tools python3 python3-cryptography curl iproute2 >/dev/null
+	fi
+	say "2. Reticulum"
+	wheel
+	say "3. Its user, $USER_ (no login, no password)"
+	if [ -z "$R" ] && ! id "$USER_" >/dev/null 2>&1; then
+		useradd --system --home-dir /var/lib/sparrows-hub --shell /usr/sbin/nologin "$USER_"
+	fi
+	mkdir -p "$STATE" "$RNSDIR"
+	say "4. The tunnel"
+	if [ -f "$STATE/hub.conf" ]; then
+		load
+		say "   kept: prefix $PREFIX::/64, UDP port $PORT"
+	else
+		PREFIX=$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n' | sed 's/^\(..\)\(....\)\(....\)$/fd\1:\2:\3:1/')
+		PORT=$P
+		printf 'PREFIX=%s\nPORT=%s\n' "$PREFIX" "$PORT" > "$STATE/hub.conf"
+	fi
+	if [ ! -f "$WGCONF" ]; then
+		mkdir -p "$(dirname "$WGCONF")"
+		K=$(wg genkey)
+		( umask 077; cat > "$WGCONF" <<EOF
+# The villages' hub: its tunnel to the nests (sparrows-hub). Each [Peer] is a nest: sparrows-hub add
+[Interface]
+Address = $PREFIX::1/64
+ListenPort = $PORT
+PrivateKey = $K
+EOF
+		)
+		say "   made: $WGCONF (its private key never leaves this VPS)"
+	else
+		say "   kept: $WGCONF and its nests"
+	fi
+	chmod 600 "$WGCONF"
+	run systemctl enable --now "wg-quick@$WGIF" >/dev/null 2>&1 || run systemctl restart "wg-quick@$WGIF"
+	say "5. Reticulum's config"
+	if [ -f "$RNSDIR/config" ]; then
+		say "   kept: $RNSDIR/config (your changes stay)"
+	else
+		rns_config > "$RNSDIR/config"
+		say "   made: $RNSDIR/config"
+	fi
+	[ -n "$R" ] || chown -R "$USER_:$USER_" "$LIB"
+	chmod 700 "$LIB"
+	say "6. The service"
+	mkdir -p "$(dirname "$UNIT")"
+	unit_file > "$UNIT"
+	run systemctl daemon-reload
+	run systemctl enable sparrows-hub >/dev/null 2>&1 || true
+	run systemctl restart sparrows-hub
+	say ""
+	say "Done. If this VPS has a firewall, let in UDP port $PORT from anywhere, and TCP port $HUBPORT from"
+	say "the tunnel only (nothing else is needed). With ufw:"
+	say "    ufw allow $PORT/udp && ufw allow in on $WGIF to any port $HUBPORT proto tcp"
+	say "With nftables, in the input chain:"
+	say "    udp dport $PORT accept   and   iifname \"$WGIF\" tcp dport $HUBPORT accept"
+	say "Then on each nest, as root:"
+	cmd_line
+}
+
+# ---------------------------------------------------------------- the nests
+cmd_line() {
+	local A N=0
+	load
+	[ -f "$WGCONF" ] || die "No $WGCONF"
+	# The VPS's public addresses: IPv4 first, it works behind any home box
+	for A in $(ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }') \
+		$(ip -6 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }' | grep -v "^${PREFIX%%:*}:"); do
+		case "$A" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*|fd*|fc*) continue ;; esac
+		say "    sparrows-uplink hub $A $PORT $(hubkey) $PREFIX"
+		N=$((N + 1))
+	done
+	if [ "$N" = 0 ]; then
+		say "    sparrows-uplink hub <this VPS's public IP address> $PORT $(hubkey) $PREFIX"
+		say "    (no public address on this VPS's interfaces: the provider gives it, behind a NAT)"
+	fi
+	say "The nest then prints its key: here, sparrows-hub add <that key>"
+}
+
+has_peer() { grep -qxF "PublicKey = $1" "$WGCONF"; }
+cmd_add() {
+	local K=${1:-} A
+	need_root add; load
+	key_ok "$K" || die "Usage: sparrows-hub add <the nest's key: 44 characters ending with =>"
+	A="$PREFIX:$(iid "$K")"
+	if has_peer "$K"; then say "This nest is already in: $A"; return 0; fi
+	cat >> "$WGCONF" <<EOF
+
+[Peer]
+# a nest, added $(date -u +%F)
+PublicKey = $K
+AllowedIPs = $A/128
+EOF
+	if [ -z "$R" ] && ip link show "$WGIF" >/dev/null 2>&1; then wg set "$WGIF" peer "$K" allowed-ips "$A/128"; fi
+	say "Nest added: $A. Its tunnel comes up within a minute (on the nest: sparrows-uplink status)."
+}
+
+cmd_remove() {
+	local K=${1:-} T
+	need_root remove; load
+	key_ok "$K" || die "Usage: sparrows-hub remove <the nest's key>"
+	has_peer "$K" || die "No nest with that key here (sparrows-hub list)."
+	T=$(mktemp)
+	# The [Peer] block of that key goes, with its note and the blank line after it
+	awk -v k="PublicKey = $K" '
+		function flush(  i) { if (n && !drop) for (i = 1; i <= n; i++) print b[i]; n = 0; drop = 0 }
+		$0 == "[Peer]" { flush() }
+		{ b[++n] = $0; if ($0 == k) drop = 1 }
+		END { flush() }' "$WGCONF" | cat -s > "$T"
+	cat "$T" > "$WGCONF"; rm -f "$T"
+	if [ -z "$R" ] && ip link show "$WGIF" >/dev/null 2>&1; then wg set "$WGIF" peer "$K" remove; fi
+	say "Nest removed: its key no longer opens the tunnel."
+}
+
+cmd_list() {
+	local K A H
+	load
+	while read -r K; do
+		A="$PREFIX:$(iid "$K")"
+		H=$(wg show "$WGIF" latest-handshakes 2>/dev/null | awk -v k="$K" '$1 == k { print $2 }' || true)
+		if [ -z "$H" ] || [ "$H" = 0 ]; then H='never'; else H="$(( $(date +%s) - H )) s ago"; fi
+		say "$K  $A  last handshake: $H"
+	done < <(sed -n 's/^PublicKey *= *//p' "$WGCONF")
+}
+
+rnstool() { runuser -u "$USER_" -- env PYTHONPATH=/opt/sparrows-hub/python python3 -m "RNS.Utilities.$1" --config "$RNSDIR" "${@:2}"; }
+cmd_status() {
+	need_root status; load
+	say "Tunnel ($WGIF, UDP $PORT): $(systemctl is-active "wg-quick@$WGIF" 2>/dev/null || true)"
+	cmd_list | sed 's/^/  /'
+	say "Reticulum (sparrows-hub): $(systemctl is-active sparrows-hub 2>/dev/null || true)"
+	rnstool rnstatus 2>/dev/null | sed 's/^/  /' || say "  (rnstatus could not reach rnsd: journalctl -u sparrows-hub, and $RNSDIR/logfile)"
+	say "Public entry points discovered (rnstatus -d):"
+	rnstool rnstatus -d 2>/dev/null | sed 's/^/  /' || true
+}
+
+cmd_uninstall() {
+	local A
+	need_root uninstall
+	read -r -p "Stop the hub and remove its tunnel, keys, Reticulum identity and config? The nests then can't reach it. Type yes: " A
+	[ "$A" = yes ] || die "Nothing changed."
+	run systemctl disable --now sparrows-hub 2>/dev/null || true
+	run systemctl disable --now "wg-quick@$WGIF" 2>/dev/null || true
+	rm -f "$UNIT" "$WGCONF"
+	run systemctl daemon-reload
+	rm -rf "$STATE" "$LIB" "${PY%/python}"
+	[ -n "$R" ] || ! id "$USER_" >/dev/null 2>&1 || userdel "$USER_" 2>/dev/null || true
+	say "Removed. The packages (wireguard-tools, python3...) stay. Close the UDP port in the VPS's firewall if you opened it."
+}
+
+case "${1:-}" in
+	install)   cmd_install "${2:-}" ;;
+	line)      need_root line; cmd_line ;;
+	add)       cmd_add "${2:-}" ;;
+	remove)    cmd_remove "${2:-}" ;;
+	list)      need_root list; cmd_list ;;
+	status)    cmd_status ;;
+	uninstall) cmd_uninstall ;;
+	*)         sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 1 ;;
+esac
