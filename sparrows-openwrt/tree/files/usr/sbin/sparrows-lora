@@ -67,7 +67,10 @@ block() {
 		"    codingrate = $LORA_CR" \
 		"    txpower = $LORA_TX" \
 		"    airtime_limit_long = ${LORA_AIRTIME%/*}" \
-		"    airtime_limit_short = ${LORA_AIRTIME#*/}"
+		"    airtime_limit_short = ${LORA_AIRTIME#*/}" \
+		'    # internal: the announces that come from the world through a nest'"'"'s uplink (a boundary' \
+		'    # interface) never go on the air here. The village'"'"'s do (decided 2026-12-20)' \
+		'    mode = internal'
 	# A flyway: the interface access code, so packets without the villages' key are dropped
 	[ "$LORA" != flyway ] || printf '    network_name = sparrows-lora-flyway\n    passphrase = %s\n' "$(head -n 1 "$KEY")"
 	printf '%s\n' "$END"
@@ -96,7 +99,7 @@ scan() {
 	[ -f "$CONF" ] || return 0
 	id "$OWNER" >/dev/null 2>&1 || return 0   # the first boot makes rnsd's user; rnsd's start scans then
 	mkdir -p "$RUN"
-	exec 9>"$RUN/lora.lock"
+	exec 9>"$RUN/rns-config.lock"         # the same lock as sparrows-uplink: both write Reticulum's config
 	flock 9
 	USED=$(readlink "$LINK" 2>/dev/null)
 	[ -c "$USED" ] || USED=''                 # its port went away: the board may come back on another one
@@ -149,7 +152,7 @@ scan() {
 gone() {
 	local D="$1"
 	mkdir -p "$RUN"
-	exec 9>"$RUN/lora.lock"
+	exec 9>"$RUN/rns-config.lock"
 	flock 9
 	if [ -f "$NOT" ]; then grep -vxF "$D" "$NOT" > "$NOT.new"; mv -f "$NOT.new" "$NOT"; fi
 	if [ "$(readlink "$LINK" 2>/dev/null)" = "$D" ]; then
