@@ -27,6 +27,7 @@ cd sparrows-openwrt && mkdir -p keys secrets
 #          sparrows-openwrt/common/ station/   files for every unit: base, ports and radios
 #          sparrows-openwrt/perch/ tree/ nest/ files only some units need (perch tool, Reticulum, nest)
 #          sparrows-openwrt/home/          the locked /home of a Pi that runs Reticulum
+#          sparrows-openwrt/uplink/ hub/   a nest's uplink (sparrows-uplink, its filter); the hub, for a VPS
 #          sparrows-openwrt/ui/ devices/   web interface files, devices that need more than a line
 #          sparrows-openwrt/trust/         OpenWrt's public keys, to check its signature
 #          sparrows-openwrt/signer/        sparrows-sign: signer keys and signed light updates (layers)
@@ -328,56 +329,6 @@ grep -r -l -E '^-----BEGIN ([A-Z]+ )*PRIVATE KEY' kit/ && echo "STOP: a private 
 
 # Anyone who gets the copy checks it
 cd kit && sha256sum -c SHA256SUMS
-### rns-hub
-# ---- On the VPS (any Linux with Python 3). Not yet tested ----
-# Reticulum in a virtual environment, run by a user of its own (rns), started at boot by the VPS's
-# service manager:  /home/rns/venv/bin/rnsd --config /home/rns/.reticulum
-python3 -m venv /home/rns/venv && /home/rns/venv/bin/pip install rns==1.6.1
-# /home/rns/.reticulum/config
-[reticulum]
-  enable_transport = Yes
-  share_instance = Yes
-
-[logging]
-  loglevel = 3                    # keep it low: the hub should remember as little as possible
-
-[interfaces]
-  [[Sparrows Hub]]
-    type = TCPServerInterface
-    enabled = yes
-    listen_ip = 0.0.0.0           # for IPv6 listening, check `rnsd --exampleconfig` on your version
-    listen_port = 4242
-    network_name = sparrows-hub   # interface access code: packets without it are dropped
-    passphrase = <long random, the same on every nest>
-
-  # Optional, OFF by default, an explicit decision: peer the hub with the public Reticulum network
-  # [[Public entry point]]
-  #   type = TCPClientInterface
-  #   enabled = no
-  #   target_host = <a community entry point>
-  #   target_port = 4242
-  #   mode = boundary
-
-# VPS firewall: SSH (keys only) and the hub port, nothing else:   tcp dport { 22, 4242 } accept
-
-# ---- On each nest: add under [interfaces] in /etc/reticulum/config ----
-# The nest needs a way out for this, and an OpenWrt nest has no home side today: to decide
-  [[Sparrows Hub]]
-    type = TCPClientInterface
-    enabled = yes
-    target_host = <VPS address>   # an IP address, not a name: no outside DNS needed
-    target_port = 4242
-    network_name = sparrows-hub
-    passphrase = <the same>
-    mode = boundary               # a link to a very different segment
-
-# Apply and verify on the nest
-/etc/init.d/rnsd restart && /etc/init.d/lxmd restart
-rns status                        # "Sparrows Hub" Up
-netstat -tn | grep 4242           # one TCP session
-
-# Undo on the nest: enabled = no on that block (or delete it), then
-/etc/init.d/rnsd restart && /etc/init.d/lxmd restart
 ### lora-flyway
 # Not yet tested. ---- On the admin laptop, while it has Internet: flash each board once ----
 python3 -m venv ~/rns && ~/rns/bin/pip install rns
@@ -708,10 +659,14 @@ vi $D/own/pages/own.mu                   # your first page: the Sparrows page li
 chmod 755 $D/own/pages/forum.mu          # only for a page that is a program (like guestbook.mu)
 # A page that is a program keeps its data in $D/own too (not in pages/, which is rebuilt at each start)
 
-# Your own name in the announces (one line, 48 characters at most). The unit's name stays in brackets,
-# so every node is unique:  "Sparrows-Network (tree-53d0)"  becomes  "The garden relay (tree-53d0)"
-echo 'The garden relay' > $D/own/name
 chown -R rns:rns $D/own
+
+# Your own name in the announces (48 characters at most), followed by the unit's or alone (2026-12-20).
+# It restarts the page node itself
+sparrows-name 'The garden relay'           # "The garden relay (tree-53d0)": the unit's name in brackets
+sparrows-name 'Retipedia_example' alone       # "Retipedia_example", as written: nothing ties it to the radio
+sparrows-name                              # the name announced now
+sparrows-name default                      # back to "Sparrows-Network (tree-53d0)"
 
 /etc/init.d/nomadnet restart
 grep -E 'node_name|pages_path' $D/config
@@ -844,3 +799,68 @@ docker ps --format "{{.Names}} {{.Ports}}"   # sparrows-builder 127.0.0.1:8471->
 # pages, or
 docker image rm sparrows-builder
 docker volume rm sparrows-work
+### uplink-hub
+# The hub, on a Debian or Ubuntu VPS with systemd, as root. Not yet tested on a VPS (2026-12-20: in a
+# container, with WireGuard and systemd stood in for, and Reticulum's config run by rnsd 1.6.1).
+# The kit on the VPS: git, or the archive a nest offers (kit/sparrows-kit.tar.gz) copied over
+git clone https://github.com/1372711/Sparrows-Nework sparrows && cd sparrows/sparrows-openwrt
+./hub/sparrows-hub install                  # WireGuard on UDP 51820 (or: install <port>), then Reticulum
+#   It ends with the line to type on the nest:
+#   sparrows-uplink hub <the VPS's address> 51820 <the hub's key> <the tunnel's prefix>
+# A firewall on the VPS: let in that UDP port, and TCP 4242 on the tunnel only (install says how)
+
+# Later, from the kit again
+./hub/sparrows-hub line                     # the line for a nest, again
+./hub/sparrows-hub add <nest key>           # let a nest in: the key the nest printed
+./hub/sparrows-hub list                     # the nests, and their last handshake
+./hub/sparrows-hub status                   # services, tunnel, Reticulum's links, entry points found
+./hub/sparrows-hub remove <nest key>        # shut a nest out (lost, stolen, made again)
+# Its Reticulum config, kept by a new install: how many links to the world (5), the first entry point
+nano /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
+# A new kit (a new Reticulum version): install again; the tunnel, the nests and the config stay
+git pull && ./hub/sparrows-hub install
+
+# Undo: stop it and remove what install made (asks first). The nests' uplinks then wait, harmless
+./hub/sparrows-hub uninstall
+### uplink-nest
+# 1. The image, on the admin laptop: the line of profiles.txt on the band of the home box's Wi-Fi
+#      nest-uplink bcm27xx/bcm2711 rpi-4   17   -    ui  uses=wire,uplink,off,nest     (2.4 GHz)
+#      nest-uplink bcm27xx/bcm2711 rpi-4   -    20   ui  uses=wire,off,uplink,nest     (5 GHz)
+./build.sh nest-uplink                      # then ./build.sh sd, or a sysupgrade of the running nest
+# A nest that already runs takes the name nest-uplink-xxxx. With a locked /home, its passphrase file
+# on the laptop follows:  mv secrets/home/nest-feeder-xxxx.key secrets/home/nest-uplink-xxxx.key
+
+# 2. On the nest, as root, over SSH from the village (its radio no longer serves Sparrows)
+sparrows-uplink wifi 'The home Wi-Fi'       # asks its password twice. A box that only speaks WPA3: add  wpa3
+sparrows-uplink hub 203.0.113.7 51820 <hub key> fdxx:xxxx:xxxx:1     # the line sparrows-hub printed
+#   It prints this nest's key: on the VPS,  ./hub/sparrows-hub add <that key>
+sparrows-uplink key                         # that key again, and the nest's address in the tunnel
+
+# 3. The page node's name, on the unit that serves the pages (a tree, or this nest)
+sparrows-name 'Retipedia_example' alone        # or without alone:  "Retipedia_example (tree-53d0)"
+
+# Change the home Wi-Fi or the hub: the same command again. Undo, on the nest (Wi-Fi, hub and key
+# forgotten, the uplink down), then on the VPS: ./hub/sparrows-hub remove <its key>
+sparrows-uplink off
+# Back to a nest without an uplink: its earlier line of profiles.txt, and a new image
+### uplink-check
+# On the nest. Not yet tested on a unit
+sparrows-uplink status                      # filter loaded; home Wi-Fi linked, IPv4; tunnel: last
+                                            # handshake under 3 minutes; Reticulum's link in its config
+rns status                                  # "Sparrows hub": Up. "Sparrows" (the village): Up
+ping -c2 fdxx:xxxx:xxxx:1::1                # the hub, through the tunnel (its prefix, then ::1)
+logread -e sparrows-uplink                  # what it did, or why not
+nft list table inet sparrows_uplink         # the filter
+
+# On the VPS
+./hub/sparrows-hub status                   # the nest's handshake; "Sparrows nests" with 1 client;
+                                            # links to the world, and the entry points discovered
+
+# On a phone in the village (Sideband, MeshChat, Nomad Network): nodes from outside show up within
+# the hour. From a Reticulum app outside: the village's page nodes do too (Retipedia_example)
+
+# What must NOT answer (the filter), from a laptop on the home box's Wi-Fi:
+ping <the nest's IPv4 from the box>         # nothing
+ssh root@<the nest's IPv4 from the box>     # nothing
+# The tunnel stays down: logread -e sparrows-uplink. No handshake: is the nest's key on the VPS
+# (sparrows-hub list)? Is the UDP port open there? A card written again makes a new key: add it there
