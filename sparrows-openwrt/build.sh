@@ -714,6 +714,7 @@ line_setup() {
 	if [ "$LORA_USE" = flyway ]; then KEYS="$KEYS lora.key"; fi
 	[ "${LAYER_ONLY:-0}" = 0 ] || KEYS=''
 	for KEYF in $KEYS; do
+		# The builder page knows this line (builder.html, hint): change both together
 		[ -s "$HERE/secrets/$KEYF" ] || die "$ROLE $PROFILE: put the key in secrets/$KEYF first"
 		radio_key_ok "$HERE/secrets/$KEYF" || \
 			die "secrets/$KEYF must be one line of 8 to 63 printable ASCII characters (no accents)"
@@ -2744,6 +2745,8 @@ if [ "${SPARROWS_LATEST:-link}" = copy ] || ! ln -sfn "$VERSION" "$OUT/latest" 2
 	cp -Rl "$OUT/$VERSION" "$OUT/latest" 2>/dev/null || { rm -rf "$OUT/latest"; cp -R "$OUT/$VERSION" "$OUT/latest"; }
 fi
 echo "$VERSION" > "$OUT/latest.txt"
+# The builder page takes this line as the sign that the build went well (builder.html, endWords):
+# change both together
 echo "Version $VERSION, in $OUT/$VERSION (also $OUT/latest):"
 ( cd "$OUT/$VERSION" && while read -r I; do sha256sum -- "$I"; done < "$BUILD/.built" )
 if [ -s "$BUILD/.reused" ]; then

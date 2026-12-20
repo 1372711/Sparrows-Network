@@ -1642,7 +1642,7 @@ function hint(){
     [/OpenWrt's packages could not be downloaded|Download failed|wget: exited with error|could not be fetched|No \S+ release for/, "hint-net"],
     [/signature check FAILED|which is not in trust\/|No signature at/, "hint-sig"],
     [/Put admin SSH public keys|No usable key in keys/, "hint-admin"],
-    [/put the SAE passphrase in secrets|must be one line of 8 to 63/, "hint-key"],
+    [/put the key in secrets\/|must be one line of 8 to 63/, "hint-key"],
     [/The country the units stand in is needed/, "hint-country"],
     [/Missing on this machine/, "hint-tools"],
     [/against the hard rules/, "hint-rules"],
@@ -1732,7 +1732,10 @@ function endWords(ok){
       else if (inSkip && /^  \S/.test(s)) skipped++;
       else inSkip = false;
     });
-    if (!/Built now, version/.test(txt)) return [[t("fail-generic"), "note"]];
+    // build.sh's line once every image is in its folder: "Version <v>, in <folder> (also <latest>):".
+    // The page looked for "Built now, version", which build.sh no longer printed since 2026-12-09, so a
+    // build that went well said it had stopped (seen 2026-12-20)
+    if (!/^Version \S+, in .+ \(also .+\):$/m.test(txt)) return [[t("fail-generic"), "note"]];
     var w = [[tf("build-ok", { n: n - skipped })]];
     if (skipped) w.push([t("build-skipped"), "note"]);
     return w;
