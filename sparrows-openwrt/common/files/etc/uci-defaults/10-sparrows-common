@@ -36,6 +36,7 @@ HINT=''
 case " $USE5 " in *" flyway "*) HINT="$HINT  perch status  perch ap" ;; esac
 case " $USE2 $USE5 " in *" flyway "*) HINT="$HINT  batctl n  batctl o" ;; esac
 case " $USE2 $USE5 " in *" feeder "*|*" join "*) HINT="$HINT  iw dev" ;; esac
+case " $USE2 $USE5 " in *" uplink "*) HINT="$HINT  sparrows-uplink status" ;; esac
 [ "$RETICULUM" != 1 ] || HINT="$HINT  rns status"
 [ "${NEST:-0}" != 1 ] || HINT="$HINT  logread -e odhcpd  /etc/init.d/lxmd status"
 REL=$( [ -f /etc/openwrt_release ] && . /etc/openwrt_release; echo "${DISTRIB_DESCRIPTION:-OpenWrt}")

@@ -1,0 +1,22 @@
+# Sparrows-Network: the filter of a nest's uplink (Sparrows Tao, "An uplink to a hub"). Decided 2026-12-20.
+# Only the home side (wup, the client of the home box's Wi-Fi) and the tunnel to the hub (wgup) are
+# filtered: nothing new comes in from them, and nothing is forwarded to or from them. Everything else
+# of the unit goes on as on any nest (the village bridge is never filtered). Not firewall4, no zones.
+# Loaded by /etc/init.d/sparrows-uplink at boot, before the network starts. Without it, no uplink.
+# Status: NOT YET TESTED on a unit (checked 2026-12-20 with nft --check on a laptop).
+table inet sparrows_uplink {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname "wup" ct state established,related accept     # answers to what the nest sent
+		iifname "wup" udp sport 67 udp dport 68 accept         # the box's DHCP answers
+		iifname "wup" drop                                     # nothing new from the home side
+		iifname "wgup" ct state established,related accept
+		iifname "wgup" meta l4proto ipv6-icmp accept           # never filter ICMPv6 (hard rule)
+		iifname "wgup" drop                                    # nothing new from the hub
+	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname { "wup", "wgup" } drop                         # nothing from outside goes on
+		oifname { "wup", "wgup" } drop                         # nothing of the village goes out
+	}
+}

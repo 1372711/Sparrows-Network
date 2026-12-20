@@ -1,0 +1,14 @@
+#!/bin/sh
+# Sparrows-Network: the home Wi-Fi of a nest's uplink got its address (or lost it): the tunnel to the
+# hub follows it. And no IPv6 on the home side, whatever netifd did with its device section: no address
+# the Internet could reach, no route the village could take (the filter drops it too).
+[ "$INTERFACE" = uplink ] || exit 0
+[ -x /usr/sbin/sparrows-uplink ] || exit 0
+case "$ACTION" in
+	ifup)
+		[ -z "$DEVICE" ] || [ ! -e "/proc/sys/net/ipv6/conf/$DEVICE/disable_ipv6" ] || echo 1 > "/proc/sys/net/ipv6/conf/$DEVICE/disable_ipv6"
+		/usr/sbin/sparrows-uplink tunnel up ;;
+	ifdown)
+		/usr/sbin/sparrows-uplink tunnel down ;;
+esac
+exit 0

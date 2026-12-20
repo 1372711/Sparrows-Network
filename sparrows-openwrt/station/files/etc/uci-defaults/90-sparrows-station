@@ -2,7 +2,8 @@
 # Sparrows-Network: what each port and radio of this station does. One file for every role.
 # build.sh writes the uses in /etc/sparrows/station, from uses.txt (or a manual line of profiles.txt):
 #   PORTS = wire | off              USE2, USE5 = uses of the 2.4 / 5 GHz radio: off, or a list of
-#   RETICULUM, NEST = 1 | 0         feeder (open Wi-Fi), flyway (batman-adv link), join (Wi-Fi client)
+#   RETICULUM, NEST = 1 | 0         feeder (open Wi-Fi), flyway (batman-adv link), join (Wi-Fi client),
+#                                   uplink (a nest's client of the home box: sparrows-uplink)
 # Bridge only: no IPv4, no DHCP, no RA, no firewall (base in 10-sparrows-common). A nest adds its
 # services after this file (91-sparrows-nest).
 # Runs at first boot, again after `firstboot && reboot`, and after every sysupgrade.

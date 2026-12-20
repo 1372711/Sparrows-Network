@@ -4,5 +4,9 @@
 [ "$ACTION" = add ] || exit 0
 [ -f /etc/sparrows/radios.done ] && exit 0
 [ -f /etc/sparrows/station ] || exit 0
-/usr/lib/sparrows/radios && [ -f /etc/sparrows/radios.done ] && wifi reload
+# A nest's uplink: its client of the home box goes on the radio just set up, before the reload
+if /usr/lib/sparrows/radios && [ -f /etc/sparrows/radios.done ]; then
+	[ ! -x /usr/sbin/sparrows-uplink ] || /usr/sbin/sparrows-uplink apply noreload
+	wifi reload
+fi
 exit 0

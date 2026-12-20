@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+# Sparrows-Network: a nest's uplink to the village's hub (Sparrows Tao, "An uplink to a hub").
+# At boot, before the network: its filter first, then the home Wi-Fi client from the owner's settings
+# (/etc/sparrows/uplink). The tunnel comes up with the home Wi-Fi's address (/etc/hotplug.d/iface/
+# 80-sparrows-uplink); Reticulum's link to the hub is written by /etc/init.d/rnsd (sparrows-uplink rns).
+# restart: the same again, now. To take the uplink down for good: sparrows-uplink off.
+# Status: NOT YET TESTED on a unit.
+
+START=19
+STOP=90
+
+start() {
+	/usr/sbin/sparrows-uplink apply
+}
+
+stop() {
+	/usr/sbin/sparrows-uplink tunnel down
+}

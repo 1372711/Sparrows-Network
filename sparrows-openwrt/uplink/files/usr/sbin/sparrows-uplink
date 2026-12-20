@@ -1,0 +1,360 @@
+#!/bin/sh
+# sparrows-uplink: a nest's link to the village's hub on a VPS (Sparrows Tao, "An uplink to a hub").
+# One radio of the nest is a client of the home box's Wi-Fi, and carries only a WireGuard tunnel to the
+# hub; Reticulum reaches the hub through it. Never bridged, nothing forwarded: the village stays
+# IPv6-only and off the Internet (decided 2026-12-20).
+#   sparrows-uplink status                 what is set, the home Wi-Fi, the tunnel, Reticulum's link
+#   sparrows-uplink wifi <name> [wpa3]     join the home box's Wi-Fi <name>: asks its password twice (or
+#                                          reads it on stdin). wpa3: a box that only speaks WPA3
+#   sparrows-uplink hub <address> <port> <hub key> <tunnel prefix>
+#                                          the hub: the line `sparrows-hub line` prints on the VPS. Makes
+#                                          this nest's tunnel key the first time, then says what to run there
+#   sparrows-uplink key                    this nest's tunnel key and address, for `sparrows-hub add`
+#   sparrows-uplink off                    forget it all (Wi-Fi, hub, key) and take the uplink down
+# For the system: apply [noreload] (init, radio hotplug), tunnel up|down (iface hotplug), rns (rnsd's
+# init: the hub's block in Reticulum's config), filter (init).
+# The settings are the owner's (Sparrows Tao, "What can change"): kept in /etc/sparrows/uplink, root
+# only, kept through updates, never in an image. Each is checked when read; a bad one = no uplink, logged.
+# Status: NOT YET TESTED on a unit. Tried 2026-12-20 on a laptop with busybox and stand-ins.
+
+R=${SPARROWS_UPLINK_ROOT:-}                # tests only: a folder that stands for /
+OWNER=${SPARROWS_UPLINK_OWNER:-rns}        # rnsd's user: Reticulum's config is its own
+DIR=$R/etc/sparrows/uplink                 # the owner's settings: wifi, wifi.psk, hub, wg.key
+STATION=$R/etc/sparrows/station
+CONF=$R/etc/reticulum/config
+NFT=$R/usr/lib/sparrows/uplink.nft
+RUN=$R/var/run/sparrows
+TABLE='inet sparrows_uplink'
+WG=wgup                                    # the tunnel's device (the filter knows it by this name)
+WUP=wup                                    # the home Wi-Fi client's device (the filter knows it too)
+HUBPORT=4242                               # the hub's Reticulum port, inside the tunnel only
+BEGIN='  # --- Sparrows hub: written by sparrows-uplink from /etc/sparrows/uplink, at each start of rnsd ---'
+END='  # --- end of Sparrows hub ---'
+
+log() {
+	if [ -n "$R" ]; then echo "sparrows-uplink: $*" >&2; else logger -t sparrows-uplink "$*"; fi
+}
+die() { echo "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------- what this unit is
+USE2='' USE5='' NEST=0
+# shellcheck source=/dev/null
+[ ! -f "$STATION" ] || . "$STATION"
+has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+built() { [ "${NEST:-0}" = 1 ] && has "$USE2 $USE5" uplink; }
+band() { if has "$USE2" uplink; then echo 2g; else echo 5g; fi; }
+
+# ---------------------------------------------------------------- checked when read
+first() { head -n 1 "$1" 2>/dev/null | tr -d '\r'; }
+ip4_ok() {
+	echo "$1" | awk -F. 'NF == 4 { for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i > 255) exit 1; exit 0 } { exit 1 }'
+}
+ip6_ok() {
+	case "$1" in *:*) ;; *) return 1 ;; esac
+	case "$1" in *[!0-9A-Fa-f:]*|*:::*) return 1 ;; esac
+	[ "${#1}" -le 39 ] && [ "$(echo "$1" | awk -F: '{ print NF }')" -le 8 ]
+}
+port_ok() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "${#1}" -le 5 ] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+# A WireGuard key: 32 bytes in base64, 44 characters ending with =
+key_ok() { case "$1" in *[!A-Za-z0-9+/=]*) return 1 ;; *=) ;; *) return 1 ;; esac; [ "${#1}" = 44 ]; }
+# The tunnel's prefix: a unique local /64 (fdxx:xxxx:xxxx:xxxx), made by sparrows-hub
+prefix_ok() {
+	echo "$1" | grep -qxE 'fd[0-9a-f]{2}(:[0-9a-f]{1,4}){3}'
+}
+# The home Wi-Fi's name: 1 to 32 bytes, no control character
+ssid_ok() {
+	[ -n "$1" ] && [ "$(printf '%s' "$1" | wc -c)" -le 32 ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]'
+}
+# Its password: 8 to 63 printable ASCII characters, or 64 hex digits
+psk_ok() {
+	printf '%s' "$1" | LC_ALL=C grep -qxE '[ -~]{8,63}|[0-9A-Fa-f]{64}'
+}
+
+# The settings, as variables. wifi: name, then wpa2 or wpa3. hub: address port key prefix, one line
+SSID='' SEC='' PSK='' HADDR='' HPORT='' HKEY='' PREFIX=''
+read_wifi() {
+	SSID=$(first "$DIR/wifi"); SEC=$(sed -n 2p "$DIR/wifi" 2>/dev/null | tr -d '\r'); PSK=$(first "$DIR/wifi.psk")
+	case "$SEC" in wpa3) ;; *) SEC=wpa2 ;; esac
+	if [ -f "$DIR/wifi" ] && ! { ssid_ok "$SSID" && psk_ok "$PSK"; }; then
+		log "$DIR/wifi or wifi.psk is not valid: no home Wi-Fi (sparrows-uplink wifi to set it again)"
+		SSID=''
+	fi
+	[ -n "$SSID" ]
+}
+read_hub() {
+	local X=''
+	HADDR='' HPORT='' HKEY='' PREFIX=''
+	# shellcheck disable=SC2046
+	set -f; set -- $(first "$DIR/hub"); set +f        # split on spaces, never expanded as file names
+	HADDR=${1:-} HPORT=${2:-} HKEY=${3:-} PREFIX=${4:-}
+	[ "$#" -le 4 ] || X='more'
+	if [ -f "$DIR/hub" ] && ! { { ip4_ok "$HADDR" || ip6_ok "$HADDR"; } && port_ok "$HPORT" && key_ok "$HKEY" \
+			&& prefix_ok "$PREFIX" && [ -z "$X" ]; }; then
+		log "$DIR/hub is not valid: no hub (sparrows-uplink hub to set it again)"
+		HADDR=''
+	fi
+	[ -n "$HADDR" ]
+}
+mykey() { first "$DIR/wg.key"; }
+
+# The tunnel's addresses: the hub is <prefix>::1; a nest, <prefix>: + the first 64 bits of the sha256 of
+# its public key, so the hub finds the same address from the key alone (sparrows-hub add does the same)
+pub() { mykey | wg pubkey 2>/dev/null; }
+iid() { printf '%s' "$1" | sha256sum | cut -c1-16 | sed 's/..../&:/g; s/:$//'; }
+hub_ip() { echo "$PREFIX::1"; }
+my_ip() { echo "$PREFIX:$(iid "$1")"; }
+
+# ---------------------------------------------------------------- the filter
+# Its own small nftables table: nothing new comes in from the home side or the tunnel, nothing is
+# forwarded to or from them. Without it, no uplink at all
+filter_on() { nft list table $TABLE >/dev/null 2>&1; }
+filter() {
+	filter_on && nft delete table $TABLE
+	if nft -f "$NFT"; then return 0; fi
+	log "the uplink's filter ($NFT) did not load: the uplink stays down"
+	return 1
+}
+
+# ---------------------------------------------------------------- the home Wi-Fi (uci)
+snapshot() { uci -q show wireless.$WUP; uci -q show network.uplink; uci -q show network.wup_dev; }
+# Make uci say what the settings say: the client and its network, or nothing. Returns 0 when it changed
+uci_sync() {
+	local B4 RADIO='' r
+	B4=$(snapshot)
+	uci -q delete wireless.$WUP
+	uci -q delete network.uplink
+	uci -q delete network.wup_dev
+	if built && read_wifi && filter_on; then
+		for r in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+			[ "$(uci -q get wireless.$r.band)" != "$(band)" ] || RADIO=$r
+		done
+		if [ -z "$RADIO" ]; then
+			log "no $(band) radio set up yet: the home Wi-Fi waits for it (its hotplug calls this again)"
+		else
+			uci set wireless.$WUP=wifi-iface
+			uci set wireless.$WUP.device="$RADIO"
+			uci set wireless.$WUP.mode='sta'
+			uci set wireless.$WUP.ssid="$SSID"
+			if [ "$SEC" = wpa3 ]; then uci set wireless.$WUP.encryption='sae'; else uci set wireless.$WUP.encryption='psk2'; fi
+			uci set wireless.$WUP.key="$PSK"
+			uci set wireless.$WUP.network='uplink'
+			uci set wireless.$WUP.ifname="$WUP"
+			uci set network.uplink=interface
+			uci set network.uplink.proto='dhcp'     # IPv4 from the box, on this radio only
+			uci set network.uplink.peerdns='0'      # no outside DNS: the hub is reached by its address
+			# No IPv6 on the home side: no address the Internet could reach, no route the village could
+			# take. The iface hotplug switches it off too, in case this device section isn't applied
+			uci set network.wup_dev=device
+			uci set network.wup_dev.name="$WUP"
+			uci set network.wup_dev.ipv6='0'
+		fi
+	fi
+	if [ "$B4" = "$(snapshot)" ]; then
+		uci revert wireless; uci revert network
+		return 1
+	fi
+	uci commit wireless; uci commit network
+	chmod 600 "$R/etc/config/wireless"         # the home Wi-Fi's password is in it: root only
+	return 0
+}
+
+# ---------------------------------------------------------------- the tunnel (WireGuard, by hand)
+# Made here, not by netifd: its private key then stays in /etc/sparrows/uplink (root only), never in
+# /etc/config. Up when the home Wi-Fi gets its address, down when it goes (/etc/hotplug.d/iface)
+tunnel_down() { ip link del "$WG" 2>/dev/null; return 0; }
+tunnel_up() {
+	local EP K
+	tunnel_down
+	built && filter_on && read_hub || return 0
+	K=$(mykey); key_ok "$K" || { log "no tunnel key yet: sparrows-uplink hub makes it"; return 0; }
+	if ip6_ok "$HADDR"; then EP="[$HADDR]:$HPORT"; else EP="$HADDR:$HPORT"; fi
+	ip link add "$WG" type wireguard || { log "could not make the tunnel (kmod-wireguard missing?)"; return 1; }
+	if wg set "$WG" private-key "$DIR/wg.key" peer "$HKEY" endpoint "$EP" allowed-ips "$(hub_ip)/128" persistent-keepalive 25 \
+		&& ip -6 addr add "$(my_ip "$(pub)")/128" dev "$WG" && ip link set "$WG" up \
+		&& ip -6 route add "$(hub_ip)/128" dev "$WG"; then
+		log "tunnel to the hub ($EP) up"
+	else
+		log "the tunnel to the hub could not be set up"; tunnel_down; return 1
+	fi
+}
+
+# ---------------------------------------------------------------- Reticulum's link to the hub
+block() {
+	printf '%s\n' "$BEGIN" \
+		'  [[Sparrows hub]]' \
+		'    type = TCPClientInterface' \
+		'    enabled = yes' \
+		"    target_host = $(hub_ip)" \
+		"    target_port = $HUBPORT" \
+		'    # A link to a very different segment: the world'"'"'s announces it brings never go on to an' \
+		'    # interface set to internal (LoRa, sparrows-lora). The village'"'"'s go out to it' \
+		'    mode = boundary' \
+		"$END"
+}
+same() {
+	if command -v cmp >/dev/null 2>&1; then cmp -s "$1" "$2"
+	else [ "$(md5sum < "$1")" = "$(md5sum < "$2")" ]; fi
+}
+# The block in Reticulum's config, or none. Returns 0 when the config changed. The lock is the one
+# sparrows-lora takes for its own block in the same file
+rns() {
+	local T="$CONF.sparrows-uplink" B='' RC=1
+	[ -f "$CONF" ] || return 1
+	if built && read_hub; then B=$(block); fi
+	mkdir -p "$RUN"
+	exec 8>"$RUN/rns-config.lock"
+	flock 8
+	if awk -v b="$BEGIN" -v e="$END" '$0 == b { skip = 1 } !skip { print } $0 == e { skip = 0 }' "$CONF" > "$T"; then
+		[ -z "$B" ] || printf '%s\n' "$B" >> "$T"
+		if same "$T" "$CONF"; then rm -f "$T"
+		else
+			chown "$OWNER:$OWNER" "$T" 2>/dev/null; chmod 600 "$T"; mv -f "$T" "$CONF"; RC=0
+		fi
+	else
+		rm -f "$T"
+	fi
+	flock -u 8
+	exec 8>&-
+	return $RC
+}
+# After a change of the hub: rnsd takes it at once (and the services that talk through it)
+rns_restart() {
+	[ -z "$R" ] || return 0
+	/etc/init.d/rnsd running || return 0
+	log "rnsd restarts to take the hub's link"
+	/etc/init.d/rnsd restart
+	[ ! -x /etc/init.d/sparrows-door ] || ! /usr/sbin/sparrows-home locked || /etc/init.d/sparrows-door restart
+	# lxmd reads its peering depth at its start (/etc/init.d/lxmd): the world's message stores stay out
+	! /etc/init.d/lxmd running 2>/dev/null || /etc/init.d/lxmd restart
+}
+
+# ---------------------------------------------------------------- what the system runs
+reload() {
+	[ -z "$R" ] || return 0
+	ubus list network >/dev/null 2>&1 || return 0     # netifd not up yet (boot): it reads the config itself
+	/etc/init.d/network reload
+	wifi reload
+}
+apply() {
+	if ! built; then return 0; fi
+	if ! filter_on; then filter || true; fi
+	if uci_sync && [ "${1:-}" != noreload ]; then reload; fi
+	# The home Wi-Fi already up (a hub set later): the tunnel now. Else its hotplug does it
+	if [ -n "$(ip -4 addr show dev "$WUP" 2>/dev/null)" ]; then tunnel_up; fi
+	return 0
+}
+
+# ---------------------------------------------------------------- the owner's commands
+need_root() { [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "Run it as root."; }
+need_built() { built || die "This unit has no uplink: its image wasn't built with uplink on a radio (Sparrows Tao, \"An uplink to a hub\")."; }
+save() {      # save <file> <content>: root only, written whole or not at all
+	( umask 077; mkdir -p "$DIR" && printf '%s\n' "$2" > "$DIR/.$1.new" && mv -f "$DIR/.$1.new" "$DIR/$1" )
+}
+
+cmd_wifi() {
+	local NAME="$1" S="${2:-wpa2}" P P2
+	need_root; need_built
+	[ -n "$NAME" ] || die "Usage: sparrows-uplink wifi <the home Wi-Fi's name> [wpa3]"
+	ssid_ok "$NAME" || die "Not a Wi-Fi name: 1 to 32 bytes, no control character. Nothing changed."
+	case "$S" in wpa2|wpa3) ;; *) die "After the name: nothing, or wpa3. Nothing changed." ;; esac
+	if [ -t 0 ]; then
+		printf 'Password of "%s": ' "$NAME"; read -rs P; printf '\nAgain: '; read -rs P2; echo
+		[ "$P" = "$P2" ] || die "Not the same. Nothing changed."
+	else
+		read -r P
+	fi
+	psk_ok "$P" || die "A Wi-Fi password is 8 to 63 characters (or 64 hex digits). Nothing changed."
+	save wifi.psk "$P"
+	save wifi "$(printf '%s\n%s' "$NAME" "$S")"
+	echo "Home Wi-Fi set: \"$NAME\" ($S). Its password stays on this unit, root only."
+	apply
+	echo "Check in a minute: sparrows-uplink status"
+}
+
+cmd_hub() {
+	local K
+	need_root; need_built
+	[ "$#" = 4 ] || die "Usage: sparrows-uplink hub <address> <port> <hub key> <tunnel prefix>   (the line sparrows-hub line prints on the VPS)"
+	{ ip4_ok "$1" || ip6_ok "$1"; } || die "The hub's address is an IP address (no name: the nest uses no outside DNS). Nothing changed."
+	port_ok "$2" || die "The port is a number, 1 to 65535. Nothing changed."
+	key_ok "$3" || die "The hub's key is 44 characters ending with = (sparrows-hub line prints it). Nothing changed."
+	prefix_ok "$4" || die "The tunnel prefix looks like fd12:3456:789a:1 (sparrows-hub line prints it). Nothing changed."
+	save hub "$1 $2 $3 $4"
+	if ! key_ok "$(mykey)"; then
+		( umask 077; wg genkey > "$DIR/wg.key" ) || die "Could not make the tunnel key (wireguard-tools missing?)."
+		echo "This nest's tunnel key is made (it never leaves this unit)."
+	fi
+	read_hub
+	K=$(pub)
+	echo "Hub set: $1 port $2. On the VPS, as root, once:"
+	echo "    sparrows-hub add $K"
+	echo "This nest's address in the tunnel: $(my_ip "$K")"
+	apply
+	if rns; then rns_restart; fi
+	echo "Check in a minute: sparrows-uplink status"
+}
+
+cmd_key() {
+	need_root
+	key_ok "$(mykey)" || die "No tunnel key yet: sparrows-uplink hub makes it."
+	read_hub || PREFIX=''
+	echo "On the VPS:  sparrows-hub add $(pub)"
+	[ -z "$PREFIX" ] || echo "Address in the tunnel: $(my_ip "$(pub)")"
+}
+
+cmd_off() {
+	need_root
+	tunnel_down
+	rm -rf "$DIR"
+	uci_sync && reload
+	if rns; then rns_restart; fi
+	echo "Uplink off: home Wi-Fi, hub and tunnel key forgotten. On the VPS: sparrows-hub remove <this nest's key>."
+}
+
+cmd_status() {
+	local H T N
+	if ! built; then echo "This unit has no uplink (its image has no radio with uplink)."; return 0; fi
+	echo "Radio: $(band | sed 's/2g/2.4 GHz/; s/5g/5 GHz/'), a client of the home box"
+	if filter_on; then echo "Filter: loaded (nothing new comes in from the home side or the tunnel)"
+	else echo "Filter: NOT loaded: the uplink stays down. /etc/init.d/sparrows-uplink restart, then logread -e sparrows-uplink"; fi
+	if read_wifi; then
+		echo "Home Wi-Fi: \"$SSID\" ($SEC)"
+		N=$(iw dev "$WUP" link 2>/dev/null | sed -n 's/^Connected to \([^ ]*\).*/\1/p')
+		if [ -n "$N" ]; then echo "  linked, signal $(iw dev "$WUP" link | sed -n 's/.*signal: //p')"
+		else echo "  not linked (wrong name or password? out of reach?): logread -e wpa_supplicant"; fi
+		echo "  IPv4 from the box: $(ip -4 -o addr show dev "$WUP" 2>/dev/null | awk '{ print $4 }' | head -n 1)"
+	else
+		echo "Home Wi-Fi: not set (sparrows-uplink wifi <name>)"
+	fi
+	if read_hub; then
+		echo "Hub: $HADDR port $HPORT, tunnel $PREFIX::/64"
+		if key_ok "$(mykey)"; then echo "  this nest: $(my_ip "$(pub)") (key: sparrows-uplink key)"; fi
+		H=$(wg show "$WG" latest-handshakes 2>/dev/null | awk '{ print $2 }')
+		if [ -z "$H" ]; then echo "  tunnel: down (it comes up with the home Wi-Fi's address)"
+		elif [ "$H" = 0 ]; then echo "  tunnel: no handshake yet (the hub doesn't know this nest? sparrows-hub add on the VPS)"
+		else
+			T=$(( $(date +%s) - H ))
+			echo "  tunnel: last handshake ${T} s ago$( [ "$T" -le 180 ] || echo ' (more than 3 minutes: is the hub up? UDP port open?)')"
+		fi
+	else
+		echo "Hub: not set (sparrows-uplink hub ..., the line sparrows-hub line prints on the VPS)"
+	fi
+	if grep -qxF "$BEGIN" "$CONF" 2>/dev/null; then
+		echo "Reticulum: the \"Sparrows hub\" link is in its config. rns status shows it (Up, once the tunnel works)"
+	else
+		echo "Reticulum: no link to the hub"
+	fi
+}
+
+case "${1:-}" in
+	status) cmd_status ;;
+	wifi)   shift; cmd_wifi "${1:-}" "${2:-}" ;;
+	hub)    shift; cmd_hub "$@" ;;
+	key)    cmd_key ;;
+	off)    cmd_off ;;
+	apply)  apply "${2:-}" ;;
+	filter) built || exit 0; filter ;;
+	rns)    rns || true ;;
+	tunnel) case "${2:-}" in up) tunnel_up ;; down) tunnel_down ;; *) exit 1 ;; esac ;;
+	*)      sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 1 ;;
+esac

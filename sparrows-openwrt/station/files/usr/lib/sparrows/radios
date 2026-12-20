@@ -67,7 +67,7 @@ done
 # kept the hedge's open-looking mesh on 2.4 GHz, and its 2.4 GHz feeder never came up). Only the
 # interfaces Sparrows makes, by their names
 for I in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
-	case "$I" in flyway|wsta|mesh_*|ap_*) uci delete wireless.$I ;; esac
+	case "$I" in flyway|wsta|wup|mesh_*|ap_*) uci delete wireless.$I ;; esac
 done
 DONE=''
 for r in $RADIOS; do
@@ -88,13 +88,14 @@ for r in $RADIOS; do
 	uci set wireless.$r.log_level='4'          # warnings only: no per-client connect lines
 	uci set wireless.$r.txpower="$TX"
 
-	# Channel: a flyway fixes it; a client follows its AP; a feeder alone uses the feeder's
+	# Channel: a flyway fixes it; a client follows its AP (join: a feeder; uplink: the home box); a
+	# feeder alone uses the feeder's
 	if [ "$B" = 2g ]; then
 		HT='HT20'
-		if has "$U" flyway; then CH=$MESH_CH; elif has "$U" join; then CH='auto'; else CH=$FEED_CH2; fi
+		if has "$U" flyway; then CH=$MESH_CH; elif has "$U" join || has "$U" uplink; then CH='auto'; else CH=$FEED_CH2; fi
 	else
 		if has "$U" flyway; then CH=${PERCH_CH:-$FLYWAY_CH}; HT='HT20'
-		elif has "$U" join; then CH='auto'; HT='VHT40'
+		elif has "$U" join || has "$U" uplink; then CH='auto'; HT='VHT40'
 		else CH=$FEED_CH5; HT='VHT40'; fi
 	fi
 	uci set wireless.$r.channel="$CH"
@@ -141,6 +142,8 @@ for r in $RADIOS; do
 		uci set wireless.wsta.network='wsta'
 		uci set wireless.wsta.ifname='wsta'              # fixed name: the Reticulum config uses it
 	fi
+	# uplink: the radio is set up here; its client (wup, the home box's Wi-Fi) is written by
+	# sparrows-uplink from the owner's settings, never from the image (/etc/init.d/sparrows-uplink)
 done
 uci commit wireless
 touch /etc/sparrows/radios.done
