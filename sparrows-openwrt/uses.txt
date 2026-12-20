@@ -8,6 +8,10 @@
 #              5 GHz   AP + client, hidden, SAE (secrets/flyway.key), ch 108; `perch ap` picks the AP
 #              2.4 GHz 802.11s mesh to the other units on the same channel, SAE (secrets/hedge.key), ch 1
 #   join     a client of the "Sparrows" Wi-Fi, like a phone. Never bridged: nothing hangs behind it
+#   uplink   a nest's client of the home box's Wi-Fi, carrying only the WireGuard tunnel to the village's
+#            hub on a VPS (decided 2026-12-20). Never bridged, nothing forwarded, IPv4 from the box only
+#            on that radio. Alone on its radio, one radio only, a nest only, a manual line only (uses=).
+#            Its Wi-Fi and hub are set on the unit: sparrows-uplink (Sparrows Tao, "An uplink to a hub")
 #   off      not used
 #   Several uses on one radio: joined with +, e.g. flyway+feeder
 # Services:

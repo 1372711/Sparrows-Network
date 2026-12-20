@@ -86,6 +86,9 @@
 #   secrets/lora.key     the LoRa flyway's key (lines with lora=flyway): the same in every village the
 #                        flyway links. 8 to 63 letters and digits only (it goes in Reticulum's config)
 #   secrets/home/        made by ./build.sh home: one passphrase per unit's /home. Never in an image
+#   (nothing)            an uplink nest (uplink in uses=): no secret at build time. The home box's Wi-Fi
+#                        and the hub are set on the unit (sparrows-uplink), the hub on its VPS
+#                        (hub/sparrows-hub). Sparrows Tao, "An uplink to a hub"
 #   keys/approvers.txt   the approvers of the locked /home: one line each, as  sparrows-approve id  prints
 #                        it: the Reticulum public key (128 hex), then maybe " pq1:" and the post-quantum
 #                        key (1664 base64 characters). No names: a note after # stays on this laptop.
@@ -120,6 +123,11 @@ BASE="-dnsmasq -odhcpd-ipv6only -firewall4 -nftables -kmod-nft-offload -ppp -ppp
 # ...plus what its uses need
 PKG_flyway="-wpad-basic-mbedtls wpad-mesh-mbedtls kmod-batman-adv batctl-default iw"
 PKG_join="iw"
+# An uplink (decided 2026-12-20): a nest's radio as a client of the home box's Wi-Fi, carrying only a
+# WireGuard tunnel to the village's hub on a VPS. WireGuard, and a small nftables table of its own that
+# drops anything new coming in from the home side or the tunnel and anything forwarded to or from them
+# (uplink/files/usr/lib/sparrows/uplink.nft). Not firewall4: nothing else of the unit is filtered
+PKG_uplink="kmod-wireguard wireguard-tools nftables-nojson kmod-nft-core iw"
 # A nest keeps odhcpd and dnsmasq (RA and DNS, no DHCP) and adds uhttpd: PKG_nest, in nest/role.conf.
 # Reticulum: Python and the libraries Reticulum asks for; Reticulum and Nomad Network come as pinned
 # wheels (tree/role.conf). Needs room: SD-card devices, not 8-16 MB flash.
@@ -330,7 +338,7 @@ uses_of() {
 	fi
 	case "$PORTS" in wire|off) ;; *) echo "ports '$PORTS' is not wire or off"; return 1 ;; esac
 	for W in $U2 $U5; do
-		case "$W" in feeder|flyway|join|off) ;; *) echo "'$W' is not a use (feeder, flyway, join, off)"; return 1 ;; esac
+		case "$W" in feeder|flyway|join|uplink|off) ;; *) echo "'$W' is not a use (feeder, flyway, join, uplink, off)"; return 1 ;; esac
 	done
 	for W in $S; do
 		case "$W" in
@@ -340,8 +348,8 @@ uses_of() {
 		esac
 	done
 	# Each use once, always in the same order; off means nothing
-	N=''; for W in flyway feeder join; do if has "$U2" "$W"; then N="$N $W"; fi; done; U2=${N# }
-	N=''; for W in flyway feeder join; do if has "$U5" "$W"; then N="$N $W"; fi; done; U5=${N# }
+	N=''; for W in flyway feeder join uplink; do if has "$U2" "$W"; then N="$N $W"; fi; done; U2=${N# }
+	N=''; for W in flyway feeder join uplink; do if has "$U5" "$W"; then N="$N $W"; fi; done; U5=${N# }
 
 	# A band set to - is off
 	if [ "$X2" = - ] && [ -n "$U2" ]; then
@@ -364,6 +372,17 @@ uses_of() {
 	if has "$U2" join && [ "$U2" != join ]; then U2=${U2% join}; fi
 	if has "$U5" join && [ "$U5" != join ]; then U5=${U5% join}; fi
 	if [ "$U2" = join ] && [ "$U5" = join ]; then U5=''; fi
+	# An uplink (decided 2026-12-20): only on a nest, alone on its radio (a client follows the home box's
+	# channel), and on one radio only. Never part of a role: a manual line asks for it
+	if has "$U2 $U5" uplink; then
+		[ "$NEST" = 1 ] || { echo "uplink: only a nest can have one (services: nest)"; return 1; }
+		if { has "$U2" uplink && [ "$U2" != uplink ]; } || { has "$U5" uplink && [ "$U5" != uplink ]; }; then
+			echo "uplink: a radio that joins the home box does nothing else"; return 1
+		fi
+		if [ "$U2" = uplink ] && [ "$U5" = uplink ]; then
+			echo "uplink: on one radio only (2.4 or 5 GHz, the band of the home box's Wi-Fi)"; return 1
+		fi
+	fi
 	# One 5 GHz radio can't hold a flyway (ch 108) and a feeder (ch 132)
 	if has "$U5" flyway && has "$U5" feeder; then
 		echo "5 GHz: a flyway (ch 108) and a feeder (ch 132) can't share one radio"; return 1
@@ -414,6 +433,7 @@ uses_long() {
 				flyway:5)  T='flyway: link to other perches, AP or client (perch ap), SAE, ch 108, batman-adv' ;;
 				flyway:*)  T='flyway: mesh to the other units on ch 1 (802.11s, SAE), batman-adv' ;;
 				join:*)    T='join: client of the Sparrows Wi-Fi, like a phone (not bridged)' ;;
+				uplink:*)  T='uplink: client of the home box'"'"'s Wi-Fi, only for the WireGuard tunnel to the hub' ;;
 			esac
 			printf '    %-10s %s\n' "$FIRST" "$T"
 			FIRST=''
@@ -426,6 +446,9 @@ uses_long() {
 	if [ "$NEST" = 1 ]; then
 		printf '    %-10s %s\n' '' 'nest: router advertisements, DNS (sparrows.lan, catch-all), the welcome page,'
 		printf '    %-10s %s\n' '' '      the message store (lxmd), on a fixed village address from the MAC'
+	fi
+	if has "$U2 $U5" uplink; then
+		printf '    %-10s %s\n' '' 'uplink: not bridged, nothing forwarded; its Wi-Fi and hub are set on the unit (sparrows-uplink)'
 	fi
 	case "${LORA:-off}" in
 		village,*) printf '    %-10s %s\n' 'LoRa' "village: the pocket radios' channel, joined to the village by Reticulum, ${LORA#*,} dBm" ;;
@@ -715,6 +738,7 @@ line_setup() {
 	if [ "$NEST" = 1 ]; then PACKAGES=$(printf '%s\n' $BASE | grep -v -x -e -dnsmasq -e -odhcpd-ipv6only | tr '\n' ' '); fi
 	if has "$USE2 $USE5" flyway; then PACKAGES="$PACKAGES $PKG_flyway"; fi
 	if has "$USE2 $USE5" join; then PACKAGES="$PACKAGES $PKG_join"; fi
+	if has "$USE2 $USE5" uplink; then PACKAGES="$PACKAGES $PKG_uplink"; fi
 	if [ "$RNS" = 1 ]; then PACKAGES="$PACKAGES $PKG_reticulum $PKG_lora"; fi
 	if [ "$LOCKED_HOME" = 1 ]; then PACKAGES="$PACKAGES $PKG_home"; fi
 	PACKAGES="$PACKAGES $PKG_nest $PKG_layer $DEV_PACKAGES"
@@ -741,6 +765,7 @@ sparrows_files() {
 	if [ "$RNS" = 1 ]; then cp -a "$HERE/tree/files/." "$F/"; fi          # Reticulum + the page
 	if [ "$NEST" = 1 ]; then cp -a "$HERE/nest/files/." "$F/"; fi         # RA, DNS, welcome page, lxmd
 	if [ "$LOCKED_HOME" = 1 ]; then cp -a "$HERE/home/files/." "$F/"; fi  # the locked /home
+	if has "$USE2 $USE5" uplink; then cp -a "$HERE/uplink/files/." "$F/"; fi  # the tunnel to the hub
 	install -d -m 755 "$F/etc/sparrows"
 	if [ "${LAYER_ONLY:-0}" = 0 ]; then
 		install -d -m 700 "$F/etc/dropbear"
@@ -1035,6 +1060,8 @@ build_one() (
 		# A nest is the one unit that sends RAs and answers DNS (no DHCP), and serves the page.
 		# Still no firewall, no PPP, no DHCPv6 server
 		if [ "$NEST" = 1 ]; then NO=$(printf '%s\n' $NO | grep -v -x -e dnsmasq -e odhcpd-ipv6only -e uhttpd | tr '\n' ' '); fi
+		# An uplink nest has its own small nftables table (uplink/files): nft, never firewall4 or iptables
+		if has "$USE2 $USE5" uplink; then NO=$(printf '%s\n' $NO | grep -v -x -e nftables -e nftables-nojson | tr '\n' ' '); fi
 		BAD=$(printf '%s\n' "$MANIFEST" | awk -v no="$NO" 'BEGIN { split(no, a); for (i in a) f[a[i]] = 1 }
 			($1 in f) { printf "%s ", $1 }')
 		[ -z "$BAD" ] || die "$ROLE $PROFILE: the image would hold ${BAD}against the hard rules (no DHCP, RA, firewall or PPP on a station; no web interface unless asked). Fix the package lists in build.sh, or CHECK_RULES=0 to build it anyway"
@@ -1353,7 +1380,8 @@ ask_tx() {
 ask_uses() {
 	local P U2 U5 S
 	echo "Manual mode. Uses: wire, feeder (open Wi-Fi), flyway (link carrying batman-adv)," >&2
-	echo "join (client of the Sparrows Wi-Fi), off. Several on one radio with +, e.g. flyway+feeder." >&2
+	echo "join (client of the Sparrows Wi-Fi), uplink (a nest's client of the home box, for the hub), off." >&2
+	echo "Several on one radio with +, e.g. flyway+feeder." >&2
 	echo "Services: nest (RAs, DNS, welcome page, message store, Reticulum), reticulum, or none." >&2
 	P=$(ask "Ethernet ports (wire or off): ")
 	U2=$(ask "2.4 GHz radio (e.g. feeder, flyway+feeder, join, off): ")

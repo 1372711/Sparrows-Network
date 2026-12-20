@@ -589,6 +589,9 @@ var T = {
   "u-flyway5": ["link to other perches (5 GHz flyway, channel 108)", "lien vers d'autres perchoirs (voie 5 GHz, canal 108)", "enlace con otras perchas (ruta de 5 GHz, canal 108)"],
   "u-flyway2": ["mesh with the other hedges (2.4 GHz flyway, channel 1)", "maillage avec les autres haies (voie 2,4 GHz, canal 1)", "malla con los otros setos (ruta de 2,4 GHz, canal 1)"],
   "u-join": ["joins the Sparrows Wi-Fi, like a phone", "rejoint le Wi-Fi Sparrows, comme un téléphone", "se une al Wi-Fi Sparrows, como un teléfono"],
+  "u-uplink": ["a nest's link to the hub: joins the home box's Wi-Fi, only for the tunnel (set on the unit: sparrows-uplink)",
+               "le lien d'un nid vers le hub : rejoint le Wi-Fi de la box, seulement pour le tunnel (réglé sur le boîtier : sparrows-uplink)",
+               "el enlace de un nido con el hub: se une al Wi-Fi del router de casa, solo para el túnel (se ajusta en la unidad: sparrows-uplink)"],
   "s-none": ["none", "aucun", "ninguno"],
   "s-reticulum": ["Reticulum relay and the Sparrows page", "relais Reticulum et la page Sparrows", "relé Reticulum y la página Sparrows"],
   "s-nest": ["nest: addresses for phones, welcome page, message store, Reticulum", "nid : adresses des téléphones, page d'accueil, boîte aux lettres, Reticulum", "nido: direcciones de los teléfonos, página de bienvenida, buzón, Reticulum"],
@@ -895,6 +898,7 @@ function useText(u, band){
   if (u === "feeder") return t("u-feeder");
   if (u === "flyway") return t(band === "5" ? "u-flyway5" : "u-flyway2");
   if (u === "join") return t("u-join");
+  if (u === "uplink") return t("u-uplink");
   return u;
 }
 // What each port and radio does, as a little table
@@ -1407,8 +1411,9 @@ function fillManual(){
   }
   opts("m-ports", [["wire", "wire · " + t("u-wire")], ["off", "off · " + t("u-portsoff")]]);
   opts("m-u2", [["off", "off"], ["feeder", "feeder · " + t("u-feeder")], ["flyway", "flyway · " + t("u-flyway2")],
-    ["flyway+feeder", "flyway + feeder"], ["join", "join · " + t("u-join")]]);
-  opts("m-u5", [["off", "off"], ["feeder", "feeder · " + t("u-feeder")], ["flyway", "flyway · " + t("u-flyway5")], ["join", "join · " + t("u-join")]]);
+    ["flyway+feeder", "flyway + feeder"], ["join", "join · " + t("u-join")], ["uplink", "uplink · " + t("u-uplink")]]);
+  opts("m-u5", [["off", "off"], ["feeder", "feeder · " + t("u-feeder")], ["flyway", "flyway · " + t("u-flyway5")], ["join", "join · " + t("u-join")],
+    ["uplink", "uplink · " + t("u-uplink")]]);
   opts("m-s", [["-", t("s-none")], ["reticulum", "reticulum · " + t("s-reticulum")], ["nest", t("s-nest")]]);
 }
 function addLine(){
