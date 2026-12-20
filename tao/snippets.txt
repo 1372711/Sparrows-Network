@@ -800,11 +800,15 @@ docker ps --format "{{.Names}} {{.Ports}}"   # sparrows-builder 127.0.0.1:8471->
 docker image rm sparrows-builder
 docker volume rm sparrows-work
 ### uplink-hub
-# The hub, on a Debian or Ubuntu VPS with systemd, as root. Not yet tested on a VPS (2026-12-20: in a
-# container, with WireGuard and systemd stood in for, and Reticulum's config run by rnsd 1.6.1).
+# The hub, on a Debian or Ubuntu VPS with systemd, as root (or sudo before each). 2026-12-20, on a VPS:
+# steps 1 to 3 ran, the tunnel failed (IPv6 off there); fixed the same day, not yet tested there again.
 # The kit on the VPS: git, or the archive a nest offers (kit/sparrows-kit.tar.gz) copied over
 git clone https://github.com/1372711/Sparrows-Nework sparrows && cd sparrows/sparrows-openwrt
 ./hub/sparrows-hub install                  # WireGuard on UDP 51820 (or: install <port>), then Reticulum
+#   The tunnel didn't start: install prints wg-quick's reason. The same by hand, and to check IPv6:
+wg-quick up wg-sparrows                     # the line before "ip link delete" is the reason
+sysctl net.ipv6.conf.default.disable_ipv6   # 1 = IPv6 off on this VPS: fine, the tunnel turns it on for itself
+./hub/sparrows-hub install 51821            # UDP 51820 taken by something else: another port (nests: a new line)
 #   It ends with the line to type on the nest:
 #   sparrows-uplink hub <the VPS's address> 51820 <the hub's key> <the tunnel's prefix>
 # A firewall on the VPS: let in that UDP port, and TCP 4242 on the tunnel only (install says how)

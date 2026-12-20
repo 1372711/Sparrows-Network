@@ -4,7 +4,8 @@
 # and keeps a few links to the public Reticulum network, found by Reticulum's interface discovery.
 # For a Debian or Ubuntu VPS with systemd, run as root from the kit (it reads ../tree/role.conf):
 #   sparrows-hub install [port]     WireGuard (UDP port, 51820 when left out) and rnsd, started at boot.
-#                                   Run again after a new kit: it updates Reticulum, keeps the rest
+#                                   Run again after a new kit: it updates Reticulum, keeps the rest.
+#                                   A port given again, another one: the tunnel moves to it
 #   sparrows-hub line               the line to type on each nest:  sparrows-uplink hub ...
 #   sparrows-hub add <nest key>     let a nest in (the key sparrows-uplink hub printed on the nest)
 #   sparrows-hub remove <nest key>  shut a nest out (a lost or stolen nest, a nest made again)
@@ -14,7 +15,8 @@
 # Only the tunnel's UDP port is open to the Internet: Reticulum listens on the tunnel's address only.
 # The VPS's own firewall is left as it is: if it has one, open that UDP port, and Reticulum's TCP port
 # on the tunnel only (install says how).
-# Status: NOT YET TESTED on a VPS. Tried 2026-12-20 in a Debian container, with WireGuard and systemd
+# Status: 2026-12-20 on a VPS: steps 1 to 3 ran, the tunnel failed (IPv6 off there); fixed the same day
+# (IPv6 on for the tunnel alone), not yet tested there again. Tried 2026-12-20 in a Debian container, with WireGuard and systemd
 # stood in for.
 
 set -euo pipefail
@@ -48,6 +50,79 @@ load() {
 	[[ "$PREFIX" =~ ^fd[0-9a-f]{2}(:[0-9a-f]{1,4}){3}$ ]] && [[ "$PORT" =~ ^[0-9]{1,5}$ ]] || die "$STATE/hub.conf is damaged"
 }
 hubkey() { sed -n 's/^PrivateKey *= *//p' "$WGCONF" | head -n 1 | wg pubkey; }
+
+# ---------------------------------------------------------------- the tunnel
+# Its [Interface] part, written again at each install from hub.conf and its private key ($1); the nests'
+# [Peer] parts stay as they are. IPv6 is turned on for this interface alone, then its address added:
+# the tunnel's addresses are IPv6 even on a VPS that has IPv6 off (seen 2026-12-20 on a VPS: wg-quick's
+# Address = failed with exit status 2, and the tunnel never came up). Table = off: no route per nest,
+# the /64 on the interface already covers them all
+wg_interface() {
+	cat <<EOF
+# The villages' hub: its tunnel to the nests (sparrows-hub). Each [Peer] is a nest: sparrows-hub add
+# The [Interface] part is written again by sparrows-hub install: change the port with install <port>
+[Interface]
+ListenPort = $PORT
+PrivateKey = $1
+Table = off
+PostUp = sysctl -q -w net.ipv6.conf.%i.disable_ipv6=0 && ip -6 address add $PREFIX::1/64 dev %i
+EOF
+}
+wg_write() {
+	local K='' T
+	[ ! -f "$WGCONF" ] || K=$(sed -n 's/^PrivateKey *= *//p' "$WGCONF" | head -n 1)
+	key_ok "$K" || K=$(wg genkey)
+	T=$(mktemp "$(dirname "$WGCONF")/.$WGIF.XXXXXX")
+	{
+		wg_interface "$K"
+		# The nests: everything from the first [Peer] on
+		[ ! -f "$WGCONF" ] || awk '/^\[Peer\]$/ { p = 1; print "" } p' "$WGCONF" | cat -s
+	} > "$T"
+	chmod 600 "$T"
+	if [ -f "$WGCONF" ] && cmp -s "$T" "$WGCONF"; then rm -f "$T"; return 1; fi
+	mv -f "$T" "$WGCONF"
+}
+
+# What stops the tunnel before it starts, said in words (not on a test run)
+wg_checks() {
+	local W B
+	[ -z "$R" ] || return 0
+	[ -d /proc/sys/net/ipv6 ] || die "IPv6 is switched off in this VPS's kernel (ipv6.disable=1 at boot), and the tunnel's addresses
+are IPv6. Remove ipv6.disable=1 from the kernel's command line (GRUB_CMDLINE_LINUX in /etc/default/grub,
+then update-grub and a reboot), then run install again. Nothing else on the VPS has to use IPv6."
+	modprobe wireguard 2>/dev/null || true
+	if ! ip link show "$WGIF" >/dev/null 2>&1; then
+		if ip link add sparrows-wgt type wireguard 2>/dev/null; then ip link delete sparrows-wgt
+		elif ! command -v wireguard-go >/dev/null; then
+			die "This VPS's kernel has no WireGuard ($(systemd-detect-virt 2>/dev/null || echo '?') VPS: a container such as OpenVZ or LXC
+has its provider's kernel). Ask the provider to turn WireGuard on, or install wireguard-go, the WireGuard
+that runs as a program (wg-quick uses it by itself), then run install again."
+		fi
+		# The UDP port: free, or already this tunnel's
+		W=$(wg show all listen-port 2>/dev/null | awk -v p="$PORT" -v me="$WGIF" '$2 == p && $1 != me { print $1 }')
+		B=$(ss -Hlun "sport = :$PORT" 2>/dev/null | head -n 1)
+		if [ -n "$W" ] || [ -n "$B" ]; then
+			die "UDP port $PORT is already in use${W:+ by the WireGuard interface $W}. Give the tunnel another one:
+    sudo $0 install <another port, e.g. $((PORT + 1))>"
+		fi
+	fi
+}
+
+# Start (or restart) the tunnel. When it fails, what wg-quick said, not only systemd's "see journalctl"
+wg_start() {
+	local U="wg-quick@$WGIF" T0
+	if [ -n "$R" ]; then run systemctl restart "$U"; return 0; fi
+	wg_checks
+	systemctl enable "$U" >/dev/null 2>&1 || true
+	T0=$(date '+%F %T')
+	if ! systemctl restart "$U" 2>/dev/null; then
+		echo "The tunnel did not start. What wg-quick said:" >&2
+		journalctl -u "$U" --since "$T0" --no-pager -o cat 2>/dev/null | grep -v -e '^Starting ' -e '^Stopping ' | tail -n 12 | sed 's/^/    /' >&2
+		die "The line just above the \"ip link delete\" is the reason. Run install again once it is fixed;
+the same, by hand:  sudo wg-quick up $WGIF"
+	fi
+	say "   the tunnel is up: $WGIF, $PREFIX::1, UDP port $PORT"
+}
 
 # ---------------------------------------------------------------- install
 wheel() {      # Reticulum's wheel, as the units pin it: version and sha256 from tree/role.conf
@@ -137,9 +212,9 @@ EOF
 }
 
 cmd_install() {
-	local P=${1:-51820} K
+	local P=${1:-}
 	need_root install
-	[[ "$P" =~ ^[0-9]{1,5}$ ]] && [ "$P" -ge 1 ] && [ "$P" -le 65535 ] || die "The port is a number, 1 to 65535."
+	[ -z "$P" ] || { [[ "$P" =~ ^[0-9]{1,5}$ ]] && [ "$P" -ge 1 ] && [ "$P" -le 65535 ]; } || die "The port is a number, 1 to 65535."
 	[ -n "$R" ] || command -v apt-get >/dev/null || die "This script is for Debian or Ubuntu (apt-get). On another system, follow the Tao's steps by hand."
 	[ -n "$R" ] || command -v systemctl >/dev/null || die "This script needs systemd."
 	say "1. Packages: WireGuard, Python 3 and its cryptography library"
@@ -156,29 +231,27 @@ cmd_install() {
 	say "4. The tunnel"
 	if [ -f "$STATE/hub.conf" ]; then
 		load
-		say "   kept: prefix $PREFIX::/64, UDP port $PORT"
+		say "   kept: prefix $PREFIX::/64"
+		if [ -n "$P" ] && [ "$P" != "$PORT" ]; then
+			PORT=$P
+			printf 'PREFIX=%s\nPORT=%s\n' "$PREFIX" "$PORT" > "$STATE/hub.conf"
+			say "   the UDP port is now $PORT: nests already set up need the new line (sparrows-uplink hub ...)"
+		fi
 	else
 		PREFIX=$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n' | sed 's/^\(..\)\(....\)\(....\)$/fd\1:\2:\3:1/')
-		PORT=$P
+		PORT=${P:-51820}
 		printf 'PREFIX=%s\nPORT=%s\n' "$PREFIX" "$PORT" > "$STATE/hub.conf"
 	fi
+	mkdir -p "$(dirname "$WGCONF")"
 	if [ ! -f "$WGCONF" ]; then
-		mkdir -p "$(dirname "$WGCONF")"
-		K=$(wg genkey)
-		( umask 077; cat > "$WGCONF" <<EOF
-# The villages' hub: its tunnel to the nests (sparrows-hub). Each [Peer] is a nest: sparrows-hub add
-[Interface]
-Address = $PREFIX::1/64
-ListenPort = $PORT
-PrivateKey = $K
-EOF
-		)
+		wg_write
 		say "   made: $WGCONF (its private key never leaves this VPS)"
+	elif wg_write; then
+		say "   updated: $WGCONF (its key and its nests kept)"
 	else
 		say "   kept: $WGCONF and its nests"
 	fi
-	chmod 600 "$WGCONF"
-	run systemctl enable --now "wg-quick@$WGIF" >/dev/null 2>&1 || run systemctl restart "wg-quick@$WGIF"
+	wg_start
 	say "5. Reticulum's config"
 	if [ -f "$RNSDIR/config" ]; then
 		say "   kept: $RNSDIR/config (your changes stay)"
