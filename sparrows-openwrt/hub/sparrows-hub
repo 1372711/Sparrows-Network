@@ -282,16 +282,16 @@ cmd_line() {
 	local A N=0
 	load
 	[ -f "$WGCONF" ] || die "No $WGCONF"
-	# The VPS's public addresses: IPv4 first, it works behind any home box
-	for A in $(ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }') \
-		$(ip -6 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }' | grep -v "^${PREFIX%%:*}:"); do
-		case "$A" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*|fd*|fc*) continue ;; esac
+	# The VPS's public IPv4 addresses. Not its IPv6 ones: the nest has IPv6 off on the home side (2026-12-21)
+	for A in $(ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }'); do
+		case "$A" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) continue ;; esac
 		say "    sparrows-uplink hub $A $PORT $(hubkey) $PREFIX"
 		N=$((N + 1))
 	done
 	if [ "$N" = 0 ]; then
-		say "    sparrows-uplink hub <this VPS's public IP address> $PORT $(hubkey) $PREFIX"
-		say "    (no public address on this VPS's interfaces: the provider gives it, behind a NAT)"
+		say "    sparrows-uplink hub <this VPS's public IPv4 address> $PORT $(hubkey) $PREFIX"
+		say "    (no public IPv4 address on this VPS's interfaces: the provider gives it, behind a NAT. A VPS with"
+		say "    IPv6 only can't be the hub: the nests reach it over IPv4)"
 	fi
 	say "The nest then prints its key: here, sparrows-hub add <that key>"
 }

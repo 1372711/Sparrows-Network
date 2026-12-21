@@ -49,11 +49,6 @@ first() { head -n 1 "$1" 2>/dev/null | tr -d '\r'; }
 ip4_ok() {
 	echo "$1" | awk -F. 'NF == 4 { for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i > 255) exit 1; exit 0 } { exit 1 }'
 }
-ip6_ok() {
-	case "$1" in *:*) ;; *) return 1 ;; esac
-	case "$1" in *[!0-9A-Fa-f:]*|*:::*) return 1 ;; esac
-	[ "${#1}" -le 39 ] && [ "$(echo "$1" | awk -F: '{ print NF }')" -le 8 ]
-}
 port_ok() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "${#1}" -le 5 ] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
 # A WireGuard key: 32 bytes in base64, 44 characters ending with =
 key_ok() { case "$1" in *[!A-Za-z0-9+/=]*) return 1 ;; *=) ;; *) return 1 ;; esac; [ "${#1}" = 44 ]; }
@@ -88,8 +83,8 @@ read_hub() {
 	set -f; set -- $(first "$DIR/hub"); set +f        # split on spaces, never expanded as file names
 	HADDR=${1:-} HPORT=${2:-} HKEY=${3:-} PREFIX=${4:-}
 	[ "$#" -le 4 ] || X='more'
-	if [ -f "$DIR/hub" ] && ! { { ip4_ok "$HADDR" || ip6_ok "$HADDR"; } && port_ok "$HPORT" && key_ok "$HKEY" \
-			&& prefix_ok "$PREFIX" && [ -z "$X" ]; }; then
+	# IPv4 only: the home side has IPv6 off, so an IPv6 hub address could never be reached (2026-12-21)
+	if [ -f "$DIR/hub" ] && ! { ip4_ok "$HADDR" && port_ok "$HPORT" && key_ok "$HKEY" && prefix_ok "$PREFIX" && [ -z "$X" ]; }; then
 		log "$DIR/hub is not valid: no hub (sparrows-uplink hub to set it again)"
 		HADDR=''
 	fi
@@ -167,7 +162,7 @@ tunnel_up() {
 	tunnel_down
 	built && filter_on && read_hub || return 0
 	K=$(mykey); key_ok "$K" || { log "no tunnel key yet: sparrows-uplink hub makes it"; return 0; }
-	if ip6_ok "$HADDR"; then EP="[$HADDR]:$HPORT"; else EP="$HADDR:$HPORT"; fi
+	EP="$HADDR:$HPORT"
 	ip link add "$WG" type wireguard || { log "could not make the tunnel (kmod-wireguard missing?)"; return 1; }
 	if wg set "$WG" private-key "$DIR/wg.key" peer "$HKEY" endpoint "$EP" allowed-ips "$(hub_ip)/128" persistent-keepalive 25 \
 		&& ip -6 addr add "$(my_ip "$(pub)")/128" dev "$WG" && ip link set "$WG" up \
@@ -275,7 +270,8 @@ cmd_hub() {
 	local K
 	need_root; need_built
 	[ "$#" = 4 ] || die "Usage: sparrows-uplink hub <address> <port> <hub key> <tunnel prefix>   (the line sparrows-hub line prints on the VPS)"
-	{ ip4_ok "$1" || ip6_ok "$1"; } || die "The hub's address is an IP address (no name: the nest uses no outside DNS). Nothing changed."
+	case "$1" in *:*) die "That is the hub's IPv6 address: the nest reaches the hub over IPv4 only (IPv6 is off on the home side). Take the line with the IPv4 address (sparrows-hub line). Nothing changed." ;; esac
+	ip4_ok "$1" || die "The hub's address is an IPv4 address (no name: the nest uses no outside DNS). Nothing changed."
 	port_ok "$2" || die "The port is a number, 1 to 65535. Nothing changed."
 	key_ok "$3" || die "The hub's key is 44 characters ending with = (sparrows-hub line prints it). Nothing changed."
 	prefix_ok "$4" || die "The tunnel prefix looks like fd12:3456:789a:1 (sparrows-hub line prints it). Nothing changed."
