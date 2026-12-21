@@ -17,7 +17,7 @@ A community network that runs without the Internet. Fixed stations cover one vil
 
 Everything to build, install, check and troubleshoot is in one page, in English, French and Spanish:
 
-**→ [Read the Sparrows Tao](https://1372711.github.io/Sparrows-Nework/tao/)**
+**→ [Read the Sparrows Tao](https://1372711.github.io/Sparrows-Network/tao/)**
 
 Without Internet: open [`tao/index.html`](tao/index.html) from a copy of this repository in any browser. It needs nothing from outside.
 
@@ -27,7 +27,7 @@ Without Internet: open [`tao/index.html`](tao/index.html) from a copy of this re
 - **The build laptop** is an x86_64 machine running **Debian or Ubuntu**, with Internet access. `build.sh` is written and tested for Debian; other distributions may work but are not supported for now.
 
 ```sh
-git clone https://github.com/1372711/Sparrows-Nework.git sparrows
+git clone https://github.com/1372711/Sparrows-Network.git sparrows
 cd sparrows/sparrows-openwrt
 mkdir -p keys && cp ~/.ssh/id_ed25519.pub keys/admin.pub   # the build refuses to run without an admin key
 ./build.sh                                # a menu: pick the devices, then build
@@ -47,5 +47,5 @@ The project's own files (the handbook and the build scripts) are under the BSD 2
 
 ---
 
-*Français :* un réseau communautaire sans Internet. Le manuel : [Sparrows Tao](https://1372711.github.io/Sparrows-Nework/tao/).
-*Español:* una red comunitaria sin Internet. El manual: [Sparrows Tao](https://1372711.github.io/Sparrows-Nework/tao/).
+*Français :* un réseau communautaire sans Internet. Le manuel : [Sparrows Tao](https://1372711.github.io/Sparrows-Network/tao/).
+*Español:* una red comunitaria sin Internet. El manual: [Sparrows Tao](https://1372711.github.io/Sparrows-Network/tao/).

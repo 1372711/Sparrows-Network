@@ -315,7 +315,7 @@ wget http://sparrows.lan/kit/sparrows-kit.tar.gz http://sparrows.lan/kit/sparrow
 sha256sum -c sparrows-kit.tar.gz.sha256 && tar -xzf sparrows-kit.tar.gz && cd sparrows
 
 # On any computer with Internet and git: the whole project from GitHub. Public: no account needed
-git clone https://github.com/1372711/Sparrows-Nework.git sparrows
+git clone https://github.com/1372711/Sparrows-Network.git sparrows
 cd sparrows && ls                             # tao/ (this handbook) and sparrows-openwrt/ (the build)
 git pull                                      # later, from inside sparrows/: get the latest
 git log -1 --format='%h %ad %s'               # which version you have
@@ -822,7 +822,7 @@ docker volume rm sparrows-work
 # The hub, on a Debian or Ubuntu VPS with systemd, as root (or sudo before each). 2026-12-20, on a VPS:
 # steps 1 to 3 ran, the tunnel failed (IPv6 off there); fixed the same day, not yet tested there again.
 # The kit on the VPS: git, or the archive a nest offers (kit/sparrows-kit.tar.gz) copied over
-git clone https://github.com/1372711/Sparrows-Nework sparrows && cd sparrows/sparrows-openwrt
+git clone https://github.com/1372711/Sparrows-Network sparrows && cd sparrows/sparrows-openwrt
 ./hub/sparrows-hub install                  # WireGuard on UDP 51820 (or: install <port>), then Reticulum
 #   The tunnel didn't start: install prints wg-quick's reason. The same by hand, and to check IPv6:
 wg-quick up wg-sparrows                     # the line before "ip link delete" is the reason

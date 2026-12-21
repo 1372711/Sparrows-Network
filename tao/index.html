@@ -773,9 +773,9 @@ python3 -I -m zipfile -l &lt;wheel&gt;.whl | grep -i -e licen -e copying   # not
     <p lang="en">Tested on 2026-12-05 on a nest (<code>nest-5358</code>): the card shows both addresses and their codes. Pasting one into an app: not yet tested. These two addresses are this nest's, written by the nest itself. Copy one into your app: the first as its propagation node, the second as a node to open (MeshChat, Nomad Network). The app finds it at once, without waiting for the next announce. On another screen, scan the code with a camera and copy the text it reads.</p>
     <p lang="fr">Testé le 2026-12-05 sur un nid (<code>nest-5358</code>) : la carte montre les deux adresses et leurs codes. En coller une dans une appli : pas encore testé. Ces deux adresses sont celles de ce nid, écrites par le nid lui-même. En copier une dans l'appli : la première comme nœud de propagation, la seconde comme nœud à ouvrir (MeshChat, Nomad Network). L'appli la trouve tout de suite, sans attendre la prochaine annonce. Sur un autre écran, scanner le code avec un appareil photo et copier le texte lu.</p>
     <p lang="es">Probado el 2026-12-05 en un nido (<code>nest-5358</code>): la tarjeta muestra las dos direcciones y sus códigos. Pegar una en una app: aún sin probar. Estas dos direcciones son las de este nido, escritas por el propio nido. Copiar una en la app: la primera como nodo de propagación, la segunda como nodo que abrir (MeshChat, Nomad Network). La app la encuentra enseguida, sin esperar al próximo anuncio. En otra pantalla, escanear el código con una cámara y copiar el texto que lee.</p>
-    <p lang="en"><span class="k">Files and scripts</span><a href="kit/sparrows-kit.tar.gz">the kit</a> on a nest, or <code>git clone https://github.com/1372711/Sparrows-Nework.git</code>, or a USB copy checked against <code>SHA256SUMS</code> (<a href="#kit">how</a>)</p>
-    <p lang="fr"><span class="k">Fichiers et scripts</span><a href="kit/sparrows-kit.tar.gz">le kit</a> sur un nid, ou <code>git clone https://github.com/1372711/Sparrows-Nework.git</code>, ou une copie USB vérifiée avec <code>SHA256SUMS</code> (<a href="#kit">comment</a>)</p>
-    <p lang="es"><span class="k">Archivos y scripts</span><a href="kit/sparrows-kit.tar.gz">el kit</a> en un nido, o <code>git clone https://github.com/1372711/Sparrows-Nework.git</code>, o una copia USB comprobada con <code>SHA256SUMS</code> (<a href="#kit">cómo</a>)</p>
+    <p lang="en"><span class="k">Files and scripts</span><a href="kit/sparrows-kit.tar.gz">the kit</a> on a nest, or <code>git clone https://github.com/1372711/Sparrows-Network.git</code>, or a USB copy checked against <code>SHA256SUMS</code> (<a href="#kit">how</a>)</p>
+    <p lang="fr"><span class="k">Fichiers et scripts</span><a href="kit/sparrows-kit.tar.gz">le kit</a> sur un nid, ou <code>git clone https://github.com/1372711/Sparrows-Network.git</code>, ou une copie USB vérifiée avec <code>SHA256SUMS</code> (<a href="#kit">comment</a>)</p>
+    <p lang="es"><span class="k">Archivos y scripts</span><a href="kit/sparrows-kit.tar.gz">el kit</a> en un nido, o <code>git clone https://github.com/1372711/Sparrows-Network.git</code>, o una copia USB comprobada con <code>SHA256SUMS</code> (<a href="#kit">cómo</a>)</p>
     <p lang="en">This page arrives over plain HTTP on an open Wi-Fi, so anyone could alter it on the way. Trust these values only if they match the paper notice. A false message-store address can't read your messages (they are encrypted for the person they go to), but it can lose them and see who writes to whom.</p>
     <p lang="fr">Cette page arrive en HTTP en clair sur un Wi-Fi ouvert : n'importe qui pourrait la modifier en chemin. Ne se fier à ces valeurs que si elles correspondent à l'affiche papier. Une fausse adresse de boîte aux lettres ne peut pas lire vos messages (ils sont chiffrés pour leur destinataire), mais elle peut les perdre et voir qui écrit à qui.</p>
     <p lang="es">Esta página llega por HTTP sin cifrar en un Wi-Fi abierto: cualquiera podría alterarla por el camino. Fiarse de estos valores solo si coinciden con el cartel en papel. Una dirección de buzón falsa no puede leer sus mensajes (van cifrados para su destinatario), pero puede perderlos y ver quién escribe a quién.</p>
@@ -1557,7 +1557,7 @@ wget http://sparrows.lan/kit/sparrows-kit.tar.gz http://sparrows.lan/kit/sparrow
 sha256sum -c sparrows-kit.tar.gz.sha256 &amp;&amp; tar -xzf sparrows-kit.tar.gz &amp;&amp; cd sparrows
 
 # On any computer with Internet and git: the whole project from GitHub. Public: no account needed
-git clone https://github.com/1372711/Sparrows-Nework.git sparrows
+git clone https://github.com/1372711/Sparrows-Network.git sparrows
 cd sparrows &amp;&amp; ls                             # tao/ (this handbook) and sparrows-openwrt/ (the build)
 git pull                                      # later, from inside sparrows/: get the latest
 git log -1 --format='%h %ad %s'               # which version you have
@@ -2910,7 +2910,7 @@ date -u -s 'YYYY-MM-DD hh:mm'
 <div class="code"><div class="hd"><span class="file">the VPS, as root</span></div><pre><code># The hub, on a Debian or Ubuntu VPS with systemd, as root (or sudo before each). 2026-12-20, on a VPS:
 # steps 1 to 3 ran, the tunnel failed (IPv6 off there); fixed the same day, not yet tested there again.
 # The kit on the VPS: git, or the archive a nest offers (kit/sparrows-kit.tar.gz) copied over
-git clone https://github.com/1372711/Sparrows-Nework sparrows &amp;&amp; cd sparrows/sparrows-openwrt
+git clone https://github.com/1372711/Sparrows-Network sparrows &amp;&amp; cd sparrows/sparrows-openwrt
 ./hub/sparrows-hub install                  # WireGuard on UDP 51820 (or: install &lt;port&gt;), then Reticulum
 #   The tunnel didn't start: install prints wg-quick's reason. The same by hand, and to check IPv6:
 wg-quick up wg-sparrows                     # the line before "ip link delete" is the reason
