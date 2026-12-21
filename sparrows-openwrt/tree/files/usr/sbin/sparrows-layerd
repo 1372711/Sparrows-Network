@@ -17,7 +17,10 @@
 #     Most files are the same in every kind of unit, and a fix changes few of them: they cross once.
 #   - It puts each layer back together and gives it to  sparrows-layer store, which checks it all again
 #     as a unit does before installing. A layer that fails is never kept, never passed on, and not asked
-#     again from that carrier for 6 h. 12 syncs an hour at most.
+#     again from that carrier for 6 h.
+#   - 12 syncs an hour at most with carriers never met, and 12 more kept for those that already gave this
+#     unit a layer its signers signed (/etc/sparrows/carrier/known). Anyone can announce as a carrier, as
+#     many times as they like: they can use up the first 12, never the second (2026-12-21).
 #   - It answers anyone's /index, /lists and /files with what it keeps: layers are public, signed, and
 #     hold no secret. It never installs anything: a unit installs its own kind with sparrows-layer install.
 # A nest also serves the same folder over HTTP (/layers/), for the stations that don't run Reticulum:
@@ -34,19 +37,23 @@ RNSDIR = os.environ.get("SPARROWS_RNS", "/etc/reticulum")
 STORE = os.environ.get("SPARROWS_LAYERS", "/etc/sparrows/layers")
 SIGNERS = os.environ.get("SPARROWS_SIGNERS", "/etc/sparrows/signers")
 IDENTITY = os.environ.get("SPARROWS_CARRIER_ID", "/etc/sparrows/carrier/identity")
+KNOWN = os.path.join(os.path.dirname(IDENTITY), "known")
 LAYER_TOOL = os.environ.get("SPARROWS_LAYER_TOOL", "/usr/sbin/sparrows-layer")
 APP, ASPECT = "sparrows", "layers"
 MAX = 4 * 1024 * 1024
 EVERY = int(os.environ.get("SPARROWS_CARRIER_EVERY", "21600"))     # announce every 6 h (and on change)
 COOLDOWN = int(os.environ.get("SPARROWS_CARRIER_COOLDOWN", "600"))  # one sync per carrier per 10 min
 NUDGE_GAP = 900                                  # a newcomer behind us: one announce, 15 min apart at most
-PER_HOUR = 12                                    # at most 12 syncs an hour, whoever announces
+PER_HOUR = 12                                    # at most 12 syncs an hour with strangers, 12 with known carriers
+QUEUE = 16                                       # carriers waiting for their turn, strangers and known apart
+KNOWN_MAX = 64                                   # known carriers remembered, the latest first
 BAD_HOLD = 6 * 3600                              # a carrier that gave a bad layer: not asked again for 6 h
 BATCH_FILES, BATCH_BYTES = 64, 512 * 1024        # one /files request
 RE_KIND = re.compile(r"^[a-z][A-Za-z0-9._,+-]*@[A-Za-z0-9_][A-Za-z0-9._,+-]*$")
 RE_NUMBER = re.compile(r"^[0-9]{14}$")
 RE_FP = re.compile(r"^[0-9a-f]{16}$")
 RE_SHA = re.compile(r"^[0-9a-f]{64}$")
+RE_DEST = re.compile(r"^[0-9a-f]{32}$")
 
 
 def log(msg):
@@ -152,7 +159,8 @@ class Carrier:
         self.nudged = set()                        # newcomers we announced for once
         self.nudge_at = 0
         self.bad = {}                              # (carrier, kind, number) -> time it failed
-        self.syncs = []                            # times of the syncs of the last hour
+        self.syncs = {True: [], False: []}         # times of the syncs of the last hour: known, strangers
+        self.known = self.read_known()             # carriers that gave this unit a layer its signers signed
         self.wake = threading.Event()
         self.announce_at = time.time() + random.uniform(30, 120)
 
@@ -166,6 +174,26 @@ class Carrier:
         ident.to_file(IDENTITY)
         os.umask(old)
         return ident
+
+    @staticmethod
+    def read_known():
+        try:
+            with open(KNOWN) as f:
+                return [bytes.fromhex(x) for x in f.read().split() if RE_DEST.match(x)][:KNOWN_MAX]
+        except OSError:
+            return []
+
+    def now_known(self, dh):
+        """This carrier gave a layer that passed every check: what no stranger can do without the signers"""
+        if self.known[:1] == [dh]:
+            return
+        self.known = ([dh] + [x for x in self.known if x != dh])[:KNOWN_MAX]
+        try:
+            with open(KNOWN + ".new", "w") as f:
+                f.write("".join(x.hex() + "\n" for x in self.known))
+            os.replace(KNOWN + ".new", KNOWN)
+        except OSError as e:
+            log("could not note a known carrier (%s)" % type(e).__name__)
 
     # ------------------------------------------------------------ answering others
 
@@ -235,12 +263,36 @@ class Carrier:
             self.announce_at = min(self.announce_at, time.time() + random.uniform(10, 60))
         if their == digest(mine) or their == self.synced.get(destination_hash):
             return                                 # the same list, or nothing for us there last time
-        if any(q[0] == destination_hash for q in self.queue) or len(self.queue) >= 16:
+        if any(q[0] == destination_hash for q in self.queue):
             return
         if time.time() - self.last.get(destination_hash, 0) < COOLDOWN:
             return
-        self.queue.append((destination_hash, their))
+        self.enqueue(destination_hash, their)
         self.wake.set()
+
+    def enqueue(self, dh, their):
+        """Known carriers and strangers wait apart. Too many strangers: one of them, at random, gives up its
+        place, so a crowd of false carriers can't keep a new honest one out for good"""
+        same = [q for q in self.queue if (q[0] in self.known) == (dh in self.known)]
+        if len(same) >= QUEUE:
+            if dh in self.known:
+                return
+            self.queue.remove(random.choice(same))
+        self.queue.append((dh, their))
+
+    def pick(self):
+        """The next carrier to sync with: a known one first, then a stranger at random, each within its own
+        number of syncs an hour. None: nobody, or not now"""
+        now = time.time()
+        for known in (True, False):
+            self.syncs[known] = [t for t in self.syncs[known] if now - t < 3600]
+            waiting = [q for q in self.queue if (q[0] in self.known) == known]
+            if waiting and len(self.syncs[known]) < PER_HOUR:
+                chosen = waiting[0] if known else random.choice(waiting)
+                self.queue.remove(chosen)
+                self.syncs[known].append(now)
+                return chosen
+        return None
 
     def wait_for(self, check, timeout):
         end = time.time() + timeout
@@ -276,7 +328,6 @@ class Carrier:
         """Returns True when the sync went through (whatever was found), False on a network failure"""
         now = time.time()
         self.last[dh] = now
-        self.syncs = [t for t in self.syncs if now - t < 3600] + [now]
         if not RNS.Transport.has_path(dh):
             RNS.Transport.request_path(dh)
             if not self.wait_for(lambda: RNS.Transport.has_path(dh), 30):
@@ -385,6 +436,7 @@ class Carrier:
                         self.bad[(dh, kind, want[kind])] = time.time()
                         log("layer %s %s refused: %s" % (kind, want[kind], line or "?"))
                 if taken:
+                    self.now_known(dh)
                     uniq = {sha for k, (m, s, f) in ok.items() for sha, n in f}
                     log("%d layer(s) taken from carrier %s: %d file(s) fetched, %d already here, %d bytes received"
                         % (taken, RNS.prettyhexrep(dh), fetched, len(uniq) - fetched, wire))
@@ -408,8 +460,11 @@ class Carrier:
             seen = m
             if time.time() >= self.announce_at:
                 self.announce()
-            while self.queue and len([t for t in self.syncs if time.time() - t < 3600]) < PER_HOUR:
-                dh, their = self.queue.pop(0)
+            while True:
+                chosen = self.pick()
+                if not chosen:
+                    break
+                dh, their = chosen
                 try:
                     self.sync(dh, their)
                 except Exception as e:
