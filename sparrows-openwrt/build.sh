@@ -173,7 +173,7 @@ radio_key_ok() ( LC_ALL=C; K=$(<"$1"); RE='^[ -~]{8,63}$'; [[ $K =~ $RE ]] )
 # Identity (hard rule: nobody is named). What a machine can catch before anything is built; the rest
 # is in the Sparrows Tao, "Staying unnamed". Warnings only, except the rights on secrets/.
 identity_check() {
-	local GE GN HITS
+	local GE GN HITS WHO
 	if git -C "$HERE" rev-parse >/dev/null 2>&1; then
 		GE=$(git -C "$HERE" config user.email || true)
 		GN=$(git -C "$HERE" config user.name || true)
@@ -182,10 +182,18 @@ identity_check() {
 			*noreply*|*no-reply*) ;;
 			*) echo "    Safer: a pseudonym and a no-reply address (git config user.name / user.email)." ;;
 		esac
+		# Who is named already, in the commits and the tags: with no identity set, git makes one up from the
+		# laptop's user and host names. The kit carries no history
+		WHO=$({ git -C "$HERE" log --all --format='%ae%n%ce'; git -C "$HERE" for-each-ref refs/tags --format='%(taggeremail)'; } 2>/dev/null |
+			tr -d '<>' | sort -u | grep -v -e '^$' -e 'no-\{0,1\}reply' -e '^sparrows-network@riseup\.net$' || true)
+		if [ -n "$WHO" ]; then
+			echo "  Identity: commits or tags here are signed with another address. Is it someone's? Public for good once pushed:"
+			printf '%s\n' "$WHO" | head -n 5 | sed 's/^/    /'
+		fi
 	fi
 	# An e-mail address in a file that goes into the images (the project's shared contact is fine)
 	HITS=$(grep -rInE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' \
-		"$HERE/common" "$HERE/station" "$HERE/perch" "$HERE/tree" "$HERE/nest" "$HERE/home" "$HERE/ui" "$HERE/devices" \
+		"$HERE/common" "$HERE/station" "$HERE/perch" "$HERE/tree" "$HERE/nest" "$HERE/home" "$HERE/uplink" "$HERE/ui" "$HERE/devices" \
 		2>/dev/null | grep -v -e 'sparrows-network@riseup\.net' || true)
 	if [ -n "$HITS" ]; then
 		echo "  Identity: an e-mail address in a file that goes into the images. Is it someone's?"

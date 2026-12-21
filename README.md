@@ -29,7 +29,7 @@ Without Internet: open [`tao/index.html`](tao/index.html) from a copy of this re
 ```sh
 git clone https://github.com/1372711/Sparrows-Nework.git sparrows
 cd sparrows/sparrows-openwrt
-cp ~/.ssh/id_ed25519.pub keys/admin.pub   # the build refuses to run without an admin key
+mkdir -p keys && cp ~/.ssh/id_ed25519.pub keys/admin.pub   # the build refuses to run without an admin key
 ./build.sh                                # a menu: pick the devices, then build
 ```
 
