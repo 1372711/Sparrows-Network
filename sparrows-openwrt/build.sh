@@ -614,6 +614,13 @@ get_ib() (
 	D="$BUILD/dl"
 	mkdir -p "$D" && cd "$BUILD" || exit 1
 	[ "$FRESH" = 0 ] || rm -rf "$IB"
+	# An Image Builder unpacked without the check of OpenWrt's signature (CHECK_SIG=0) is not taken for a
+	# checked one later: .sparrows-signed says it was. Without it, unpacked again from the kept download,
+	# checked this time (2026-12-21). So is, once, one unpacked by an older build.sh, which kept no trace
+	if [ -d "$IB" ] && [ "$CHECK_SIG" = 1 ] && [ ! -e "$IB/.sparrows-signed" ]; then
+		echo "$IB: nothing says OpenWrt's signature was checked. Checked now, and unpacked again" >&2
+		rm -rf "$IB"
+	fi
 	if [ -d "$IB" ]; then ib_prepare "$IB"; exit; fi
 	# OpenWrt's checksums for this release and target, with their signature: fetched once, checked every time
 	if [ ! -s "$D/$IB.sha256sums" ]; then
@@ -624,7 +631,9 @@ get_ib() (
 	if [ "$CHECK_SIG" = 1 ]; then
 		[ -s "$D/$IB.sha256sums.asc" ] || wget -q -O "$D/$IB.sha256sums.asc" "$URL/sha256sums.asc" || \
 			{ rm -f "$D/$IB.sha256sums.asc"; echo "No signature at $URL/sha256sums.asc (CHECK_SIG=0 skips this check)" >&2; exit 1; }
-		check_sig "$D/$IB.sha256sums" "$D/$IB.sha256sums.asc" || exit 1
+		# Refused: not kept, or every later build would fail on it (a page of a hotel's Wi-Fi, for instance)
+		check_sig "$D/$IB.sha256sums" "$D/$IB.sha256sums.asc" || \
+			{ rm -f "$D/$IB.sha256sums" "$D/$IB.sha256sums.asc"; exit 1; }
 	fi
 	SUM=$(awk -v f="$IB.tar.zst" '$2 == f || $2 == "*" f { print $1 }' "$D/$IB.sha256sums")
 	[ -n "$SUM" ] || { echo "$IB.tar.zst is not in OpenWrt's checksums for $TARGET" >&2; exit 1; }
@@ -632,7 +641,9 @@ get_ib() (
 	# Unpacked aside, then moved: a cut-off unpack is never taken for a complete Image Builder
 	echo "Unpacking the Image Builder for $TARGET ($VER)..." >&2
 	rm -rf "$IB.part" && mkdir "$IB.part"
-	tar -C "$IB.part" --zstd -xf "$D/$IB.tar.zst" && mv "$IB.part/$IB" "$IB" && rmdir "$IB.part" || exit 1
+	tar -C "$IB.part" --zstd -xf "$D/$IB.tar.zst" || exit 1
+	[ "$CHECK_SIG" = 0 ] || : > "$IB.part/$IB/.sparrows-signed"
+	mv "$IB.part/$IB" "$IB" && rmdir "$IB.part" || exit 1
 	ib_prepare "$IB"
 )
 
