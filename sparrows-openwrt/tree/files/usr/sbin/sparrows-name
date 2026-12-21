@@ -23,14 +23,18 @@ if [ -z "$R" ] && [ -x /usr/sbin/sparrows-home ]; then
 	D=$(/usr/sbin/sparrows-home dir nomadnetwork) || die "/home is locked: open it first (sparrows-unlock), then again."
 fi
 F=$D/own/name
+# The folder is rns's: written as rns, never as root by name in it (2026-12-21, Sparrows Tao, "Security audit")
+asrns() { if [ -n "$R" ]; then "$@"; else /usr/lib/sparrows/rns-user run "$@"; fi; }
 
 now() {
 	sed -n 's/^  node_name = "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$D/config" 2>/dev/null | head -n 1
 }
 restart() {
-	chown -R rns:rns "$D/own" 2>/dev/null
-	[ -n "$R" ] || /etc/init.d/nomadnet restart
-	[ -n "$R" ] || sleep 2
+	if [ -z "$R" ]; then
+		asrns rm -f "$D/config"             # made again, with the name, when the page node starts
+		/etc/init.d/nomadnet restart
+		I=0; while [ -z "$(now)" ] && [ "$I" -lt 20 ]; do sleep 1; I=$((I + 1)); done
+	fi
 	echo "Announced as: $(now)"
 	echo "It announces the new name now; a device that missed it sees it within 30 minutes."
 }
@@ -42,7 +46,7 @@ case "${1:-}" in
 		elif [ "$(sed -n 2p "$F" | tr -d '\r ')" = alone ]; then echo "Set by: $F, your name alone"
 		else echo "Set by: $F, your name then the unit's"; fi ;;
 	default)
-		rm -f "$F"
+		asrns rm -f "$F"
 		restart ;;
 	-h|--help|help)
 		sed -n '2,7s/^# \{0,1\}//p' "$0" ;;
@@ -55,8 +59,10 @@ case "${1:-}" in
 			alone) A=alone ;;
 			*) die "After the name: nothing, or alone. Nothing changed." ;;
 		esac
-		mkdir -p "$D/own" || exit 1
-		if [ -n "$A" ]; then printf '%s\n%s\n' "$N" "$A" > "$F.new"; else printf '%s\n' "$N" > "$F.new"; fi
-		mv -f "$F.new" "$F"
+		# own/ may have been made by root (scp): it becomes rns's first
+		[ -n "$R" ] || [ ! -d "$D/own" ] || /usr/lib/sparrows/rns-user give "$D/own"
+		{ printf '%s\n' "$N"; [ -z "$A" ] || echo "$A"; } | asrns sh -c \
+			'umask 022; mkdir -p "$1" && rm -f "$1/name.new" && cat > "$1/name.new" && mv -f "$1/name.new" "$1/name"' sh "$D/own" || \
+			die "Could not write $F. Nothing changed."
 		restart ;;
 esac

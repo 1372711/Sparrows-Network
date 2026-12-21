@@ -85,12 +85,16 @@ same() {
 # The config with the block $1 at its end (or none). Written only when it changes; returns 1 if it didn't
 set_block() {
 	local T="$CONF.sparrows-lora"
+	# Only in a folder that is root's (rns-folder, 2026-12-21): in rns's, a link in the place of this file
+	# would have led root to write any file of the system, then to give it to rns (tried on a laptop)
+	[ -O "${CONF%/*}" ] || { log "${CONF%/*} is not root's: Reticulum's config left as it is"; return 1; }
+	rm -f "$T"
 	awk -v b="$BEGIN" -v e="$END" '$0 == b { skip = 1 } !skip { print } $0 == e { skip = 0 }' "$CONF" > "$T" \
 		|| { rm -f "$T"; return 1; }
 	[ -z "$1" ] || printf '%s\n' "$1" >> "$T"
 	if same "$T" "$CONF"; then rm -f "$T"; return 1; fi
-	chown "$OWNER:$OWNER" "$T" 2>/dev/null
-	chmod 600 "$T"                         # a flyway's key is in it: rnsd's user only
+	chown "root:$OWNER" "$T" 2>/dev/null
+	chmod 640 "$T"                         # a flyway's key is in it: root, and rnsd's user to read it
 	mv -f "$T" "$CONF"
 }
 

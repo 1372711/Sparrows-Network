@@ -195,15 +195,18 @@ same() {
 rns() {
 	local T="$CONF.sparrows-uplink" B='' RC=1
 	[ -f "$CONF" ] || return 1
+	# Only in a folder that is root's (rns-folder, 2026-12-21), as in sparrows-lora
+	[ -O "${CONF%/*}" ] || { log "${CONF%/*} is not root's: Reticulum's config left as it is"; return 1; }
 	if built && read_hub; then B=$(block); fi
 	mkdir -p "$RUN"
 	exec 8>"$RUN/rns-config.lock"
 	flock 8
+	rm -f "$T"
 	if awk -v b="$BEGIN" -v e="$END" '$0 == b { skip = 1 } !skip { print } $0 == e { skip = 0 }' "$CONF" > "$T"; then
 		[ -z "$B" ] || printf '%s\n' "$B" >> "$T"
 		if same "$T" "$CONF"; then rm -f "$T"
 		else
-			chown "$OWNER:$OWNER" "$T" 2>/dev/null; chmod 600 "$T"; mv -f "$T" "$CONF"; RC=0
+			chown "root:$OWNER" "$T" 2>/dev/null; chmod 640 "$T"; mv -f "$T" "$CONF"; RC=0
 		fi
 	else
 		rm -f "$T"

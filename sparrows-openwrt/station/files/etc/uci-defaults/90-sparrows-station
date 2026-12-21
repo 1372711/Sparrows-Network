@@ -63,8 +63,12 @@ if [ "$RETICULUM" = 1 ]; then
 	. /lib/functions.sh
 	group_add rns 1500 2>/dev/null
 	user_add rns 1500 1500 rns /etc/reticulum /bin/false 2>/dev/null   # its own user, never root
-	sed -i "s|@NAME@|$(uci -q get system.@system[0].hostname)|" /etc/nomadnetwork/config
-	chown -R rns:rns /etc/reticulum /etc/nomadnetwork
+	# The page node's folder and Reticulum's storage are rns's; the rest of /etc/reticulum is root's
+	# (rns-folder). -h: never follow a link. Without it, busybox's chown -R gives rns the file a link points
+	# to, whatever it is (seen 2026-12-20 on tree-53d0). Nothing runs as rns yet, so nothing can move meanwhile
+	mkdir -p /etc/nomadnetwork
+	/bin/sh /usr/lib/sparrows/rns-folder
+	chown -hR rns:rns /etc/reticulum/storage /etc/nomadnetwork
 	/etc/init.d/rnsd enable
 	/etc/init.d/nomadnet enable
 	# Light updates: the carrier keeps the newest layers and passes them on over Reticulum

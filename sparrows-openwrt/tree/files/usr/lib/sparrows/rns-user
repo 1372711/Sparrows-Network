@@ -1,0 +1,76 @@
+#!/usr/bin/python3 -I
+# rns-user: the two things root does with the user rns, which runs Reticulum, the page node and the
+# message store (2026-12-21, Sparrows Tao, "Security audit").
+#   rns-user run <command...>   run a command as rns (OpenWrt has no su)
+#   rns-user give <path...>     make rns the owner of what is under these paths, never following a link
+# Why: a folder that belongs to rns is a folder a hole in Reticulum or in a page could rearrange. Root
+# writing there, or handing over what is there by name, can be led through a link to any file of the
+# system. So root works there as rns, and gives a file only once it holds that very file open.
+# Started by rns itself, "run" just runs the command.
+# Status: tested 2026-12-21 on a laptop (links, hard links, a folder swapped for a link). NOT YET TESTED on a unit.
+import os
+import pwd
+import stat
+import sys
+
+USER = os.environ.get("SPARROWS_RNS_USER", "rns")      # tests only: another user
+
+
+def become(who):
+    if os.geteuid() == 0:
+        os.setgroups([])
+        os.setgid(who.pw_gid)
+        os.setuid(who.pw_uid)
+    elif os.geteuid() != who.pw_uid:
+        sys.exit("rns-user: run it as root")
+
+
+def give_entry(name, at, who):
+    """One entry of the folder open as `at`: opened first without following a link, then changed through
+    what is open, so nothing can take its place meanwhile. A folder: everything in it too"""
+    try:
+        fd = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=at)
+    except OSError:
+        return                                          # gone meanwhile
+    try:
+        st = os.fstat(fd)
+        folder = stat.S_ISDIR(st.st_mode)
+        if not (folder or stat.S_ISREG(st.st_mode)):
+            return                                      # a link, a socket, a device: left as it is
+        if (st.st_uid, st.st_gid) != (who.pw_uid, who.pw_gid):
+            if not folder and st.st_nlink > 1:
+                print("rns-user: %s has another name elsewhere (a hard link): left as it is" % name, file=sys.stderr)
+                return
+            os.chown("/proc/self/fd/%d" % fd, who.pw_uid, who.pw_gid)
+        if folder:
+            inside = os.open("/proc/self/fd/%d" % fd, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                for entry in os.listdir(inside):
+                    give_entry(entry, inside, who)
+            finally:
+                os.close(inside)
+    finally:
+        os.close(fd)
+
+
+def main():
+    if len(sys.argv) < 3 or sys.argv[1] not in ("run", "give"):
+        sys.exit("Usage: rns-user run <command...> | give <path...>")
+    try:
+        who = pwd.getpwnam(USER)
+    except KeyError:
+        sys.exit("rns-user: this unit has no user " + USER)
+    if sys.argv[1] == "run":
+        become(who)
+        try:
+            os.execvp(sys.argv[2], sys.argv[2:])
+        except OSError as e:
+            sys.exit("rns-user: %s: %s" % (sys.argv[2], e.strerror))
+    if os.geteuid() != 0:
+        sys.exit("rns-user: give needs root")
+    for path in sys.argv[2:]:
+        give_entry(path, None, who)
+
+
+if __name__ == "__main__":
+    main()

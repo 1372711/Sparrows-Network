@@ -34,6 +34,7 @@ R=${SPARROWS_ROOT:-}                       # tests only: a folder that stands fo
 STATE=$R/etc/sparrows/layer                # this unit: LAYER_KIND, LAYER_BASE, LAYER_NUMBER, LAYER_VERSION
 SIGNERS=$R/etc/sparrows/signers            # the signers' public keys (usign), and "needed"
 STORE=$R/etc/sparrows/layers               # nest, tree: the layers kept to pass on
+RNSUSER=${SPARROWS_RNSUSER-/usr/lib/sparrows/rns-user}    # runs a command as rns, the store's owner
 PREV=$R/etc/sparrows/layer.prev            # what the last layer replaced
 PENDING=$R/etc/sparrows/layer.pending      # an install waiting for its check after the reboot
 REFUSED=$R/etc/sparrows/layer.refused      # the last layer that failed its check: never again
@@ -66,7 +67,7 @@ allowed() {
 		etc/init.d/sparrows-*|etc/init.d/rnsd|etc/init.d/nomadnet|etc/init.d/lxmd) return 0 ;;
 		etc/hotplug.d/*/[0-9][0-9]-sparrows-*) return 0 ;;
 		etc/sysctl.d/[0-9][0-9]-sparrows-*.conf) return 0 ;;
-		etc/reticulum/config|etc/nomadnetwork/config) return 0 ;;
+		etc/reticulum/config) return 0 ;;      # its folder is root's (rns-folder). Nothing in a folder of rns's
 		lib/upgrade/keep.d/sparrows-*) return 0 ;;
 		usr/lib/sparrows/*|usr/sbin/sparrows-*|usr/sbin/perch|usr/bin/rns) return 0 ;;
 		usr/share/sparrows/nomadnet/pages/*) return 0 ;;
@@ -364,7 +365,8 @@ cmd_check() {
 }
 
 cmd_install() {
-	lock "${TMPDIR:-/tmp}/sparrows-layer.lock" -n || die "another sparrows-layer is running"
+	# In /var/run, root's: in /tmp any user of the unit could hold it and block every install (2026-12-21)
+	lock "${TMPDIR:-/var/run}/sparrows-layer.lock" -n || die "another sparrows-layer is running"
 	[ ! -f "$PENDING" ] || die "a layer is still waiting for its check after the reboot: wait for it (sparrows-layer status)"
 	workdir
 	get_input "$1" "$W"
@@ -474,6 +476,13 @@ cmd_store() {
 	[ -d "$STORE" ] || mkdir -p "$STORE" || die "no store here"
 	workdir
 	get_input "${1:--}" "$W"
+	# The store belongs to rns (the carrier). Root, handing a layer over, does the rest as rns: writing by
+	# name in a folder rns can rearrange, a link could lead root to any file of the unit (2026-12-21)
+	if [ "$(id -u)" = 0 ] && [ -n "$RNSUSER" ] && [ -x "$RNSUSER" ] && id rns >/dev/null 2>&1; then
+		chown rns:rns "$STORE"
+		"$RNSUSER" run "$0" store - < "$W/in.layer"
+		exit $?
+	fi
 	verify "$W/in.layer" "$W" > "$W/why" || die "REFUSED: $(cat "$W/why")"
 	lock "${TMPDIR:-/tmp}/sparrows-layer-store.lock" || die "the store is busy"
 	OLD=$(awk -v k="$KIND" '$1 == k { print $2 }' "$STORE/index.txt" 2>/dev/null)
@@ -482,6 +491,7 @@ cmd_store() {
 	fi
 	N=$(ls "$STORE"/*.layer 2>/dev/null | wc -l | tr -d ' ')
 	[ -n "$OLD" ] || [ "$N" -lt 64 ] || die "REFUSED: the store already holds 64 kinds of units"
+	rm -f "$STORE/.$KIND.new" "$STORE/.index.new"      # left by a store cut short: never written through
 	cp "$W/in.layer" "$STORE/.$KIND.new" && mv -f "$STORE/.$KIND.new" "$STORE/$KIND.layer" || die "could not keep it"
 	# The index: kind, number, size, file, and the signers whose signatures passed (fingerprints, with
 	# commas). Read by the stations (HTTP) and the carrier (Reticulum): a carrier that doesn't trust these
@@ -493,7 +503,6 @@ cmd_store() {
 		printf '%s %s %s %s %s\n' "$KIND" "$NUMBER" "$(wc -c < "$STORE/$KIND.layer" | tr -d ' ')" "$KIND.layer" "$(echo "$@" | tr ' ' ',')"
 	} | sort > "$STORE/.index.new"
 	mv -f "$STORE/.index.new" "$STORE/index.txt"
-	if id rns >/dev/null 2>&1 && [ "$(id -u)" = 0 ]; then chown -R rns:rns "$STORE" 2>/dev/null; fi
 	chmod 755 "$STORE"; chmod 644 "$STORE"/*.layer "$STORE/index.txt"
 	log "kept to pass on: layer $NUMBER for $KIND, signed by:$SIGNED_BY"
 	say "kept: $KIND $NUMBER"

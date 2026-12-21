@@ -1,0 +1,38 @@
+#!/bin/sh
+# nomadnet-run <folder>: prepare the page node's folder, then start it. Run as rns by /etc/init.d/nomadnet.
+# Until 2026-12-21 root did this, in a folder that is rns's: a link in the place of the config or of a page
+# would have led root to write, or hand to rns, any file of the unit (Sparrows Tao, "Security audit").
+#   <folder>/config   the image's (/usr/lib/sparrows/nomadnet.conf), with the node's name, at each start
+#   <folder>/pages    what it serves: the image's pages (the Sparrows page), then the owner's on top, from
+#                     own/pages. Same name: the owner's wins
+#   <folder>/own      the owner's: own/name, own/pages/ (Sparrows Tao, "Your own node")
+D=$1
+OWN=$D/own LIVE=$D/pages
+umask 022
+rm -rf "$LIVE" && mkdir -p "$LIVE" && cp -r /usr/share/sparrows/nomadnet/pages/. "$LIVE/" ||
+	logger -t sparrows "nomadnet: could not put the pages in $LIVE"
+[ ! -d "$OWN/pages" ] || cp -r "$OWN/pages/." "$LIVE/"
+# The owner's own pages start at own/pages/own.mu: the Sparrows page then links to it, in its three
+# languages (decided 2026-11-29). Nothing else of the Sparrows page changes
+if [ -f "$OWN/pages/own.mu" ]; then
+	for L in index:"This node's own pages" fr:"Les pages propres à ce nœud" es:"Las páginas propias de este nodo"; do
+		[ ! -f "$LIVE/${L%%:*}.mu" ] || printf '\n`c`[%s`:/page/own.mu]\n`a\n' "${L#*:}" >> "$LIVE/${L%%:*}.mu"
+	done
+fi
+# Its name in the announces: the owner's name (own/name, first line) or Sparrows-Network, then the
+# unit's own name in brackets, so every node stays unique: "The garden relay (tree-53d0)". The owner
+# can choose the name alone, as written (decided 2026-12-20): "alone" on the second line of own/name
+# (sparrows-name sets both). Without brackets, nothing ties the node to a radio near the house
+NAME='' ALONE=''
+[ ! -s "$OWN/name" ] || NAME=$(head -n 1 "$OWN/name" | tr -d '\r|&\\()"' | cut -c1-48)
+NAME=$(printf '%s\n' "$NAME" | sed 's/^ *//; s/ *$//')
+if [ -z "$NAME" ]; then NAME=Sparrows-Network
+elif [ "$(sed -n 2p "$OWN/name" | tr -d '\r ')" = alone ]; then ALONE=1; fi
+[ -n "$ALONE" ] || NAME="$NAME ($(cat /proc/sys/kernel/hostname))"
+# In quotes: the config reader takes a bare comma for a list and a bare # for a comment
+rm -f "$D/config.new"
+sed -e "s|^  node_name = .*|  node_name = \"$NAME\"|" -e "s|^  pages_path = .*|  pages_path = $LIVE|" \
+	/usr/lib/sparrows/nomadnet.conf > "$D/config.new" && mv -f "$D/config.new" "$D/config"
+# Through rns-wait: started before rnsd is up, it would take rnsd's place (seen 2026-12-09)
+exec /usr/lib/sparrows/rns-wait nomadnet /usr/bin/python3 -m nomadnet.nomadnet --daemon \
+	--config "$D" --rnsconfig /etc/reticulum

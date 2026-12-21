@@ -1,9 +1,9 @@
 #!/bin/sh /etc/rc.common
 # Sparrows-Network tree: Nomad Network page node (the Sparrows page), as user rns.
 # It uses the rnsd started just before it (shared instance).
-# Its config comes from the image (/etc/nomadnetwork/config); its name and extra pages from the owner
-# (own/name and own/pages/, next to its identity). Its identity: /etc/nomadnetwork/storage,
-# or /home/nomadnetwork on a Pi whose locked /home is set up. While /home is locked it waits:
+# Its config comes from the image (/usr/lib/sparrows/nomadnet.conf); its name and extra pages from the
+# owner (own/name and own/pages/, next to its identity): nomadnet-run puts them together at each start.
+# Its identity: /etc/nomadnetwork/storage, or /home/nomadnetwork on a Pi whose locked /home is set up. While /home is locked it waits:
 # sparrows-unlock opens /home and starts it.
 
 START=96
@@ -15,40 +15,13 @@ start_service() {
 	if [ -x /usr/sbin/sparrows-home ]; then
 		D=$(/usr/sbin/sparrows-home dir nomadnetwork) || { logger -t sparrows "nomadnet waits for /home: sparrows-unlock"; return 0; }
 	fi
-	if [ "$D" != /etc/nomadnetwork ]; then
-		cp /etc/nomadnetwork/config "$D/config"     # the image's config, each start
-	fi
-	# The pages it serves: the image's (the Sparrows page), then the owner's on top, from own/pages
-	# next to the identity: inside the locked /home on a Pi that has one (encrypted, kept when the
-	# card's system is rewritten), else /etc/nomadnetwork/own (kept on update). Same name: the owner's wins
-	local OWN="$D/own" LIVE="$D/pages" NAME
-	rm -rf "$LIVE" && mkdir -p "$LIVE" && cp -a /usr/share/sparrows/nomadnet/pages/. "$LIVE/"
-	[ ! -d "$OWN/pages" ] || cp -a "$OWN/pages/." "$LIVE/"
-	# The owner's own pages start at own/pages/own.mu: the Sparrows page then links to it, in its three
-	# languages (decided 2026-11-29). Nothing else of the Sparrows page changes
-	if [ -f "$OWN/pages/own.mu" ]; then
-		for L in index:"This node's own pages" fr:"Les pages propres à ce nœud" es:"Las páginas propias de este nodo"; do
-			[ ! -f "$LIVE/${L%%:*}.mu" ] || printf '\n`c`[%s`:/page/own.mu]\n`a\n' "${L#*:}" >> "$LIVE/${L%%:*}.mu"
-		done
-	fi
-	# Its name in the announces: the owner's name (own/name, first line) or Sparrows-Network, then the
-	# unit's own name in brackets, so every node stays unique: "The garden relay (tree-53d0)". The owner
-	# can choose the name alone, as written (decided 2026-12-20): "alone" on the second line of own/name
-	# (sparrows-name sets both). Without brackets, nothing ties the node to a radio near the house
-	NAME='' ALONE=''
-	[ ! -s "$OWN/name" ] || NAME=$(head -n 1 "$OWN/name" | tr -d '\r|&\\()"' | cut -c1-48)
-	NAME=$(printf '%s\n' "$NAME" | sed 's/^ *//; s/ *$//')
-	if [ -z "$NAME" ]; then NAME=Sparrows-Network
-	elif [ "$(sed -n 2p "$OWN/name" | tr -d '\r ')" = alone ]; then ALONE=1; fi
-	[ -n "$ALONE" ] || NAME="$NAME ($(uci -q get system.@system[0].hostname))"
-	# In quotes: the config reader takes a bare comma for a list and a bare # for a comment
-	sed -i -e "s|^  node_name = .*|  node_name = \"$NAME\"|" -e "s|^  pages_path = .*|  pages_path = $LIVE|" "$D/config"
-	chown -R rns:rns "$D/config" "$LIVE"
+	# Its folder is rns's, and root does nothing by name in it (2026-12-21): what the owner copied into own/
+	# as root becomes rns's without following a link, then rns itself prepares the config and the pages
+	mkdir -p "$D" && chown rns:rns "$D"
+	[ ! -d "$D/own" ] || /usr/lib/sparrows/rns-user give "$D/own"
 	procd_open_instance
 	procd_set_param env PYTHONPATH=/usr/lib/sparrows/python HOME="$D"
-	# Through rns-wait: started before rnsd is up, it would take rnsd's place (seen 2026-12-09)
-	procd_set_param command /usr/lib/sparrows/rns-wait nomadnet /usr/bin/python3 -m nomadnet.nomadnet --daemon \
-		--config "$D" --rnsconfig /etc/reticulum
+	procd_set_param command /bin/sh /usr/lib/sparrows/nomadnet-run "$D"
 	procd_set_param user rns
 	procd_set_param respawn 3600 10 0
 	procd_close_instance

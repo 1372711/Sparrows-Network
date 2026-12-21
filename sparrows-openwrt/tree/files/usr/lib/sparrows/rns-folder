@@ -1,0 +1,31 @@
+#!/bin/sh
+# rns-folder: who may change what in Reticulum's folder, /etc/reticulum (2026-12-21, Sparrows Tao,
+# "Security audit"). Run as root at first boot (90-sparrows-station) and at each start of rnsd.
+#   the folder and its config   root's; rns, rnsd's user, reads them
+#   interfaces/                 root's, and empty: Reticulum runs any program found there
+#   storage/                    rns's: its identity, the paths it knows
+# Before, all of it was rns's: root wrote the LoRa and hub interfaces in a folder rns could rearrange,
+# and a hole in Reticulum could have turned that into root (tried on a laptop 2026-12-21).
+# Status: tested 2026-12-21 on a laptop. NOT YET TESTED on a unit.
+D=${SPARROWS_RNS_DIR:-/etc/reticulum}      # tests only: another folder
+U=${SPARROWS_RNS_USER:-rns}
+log() { logger -t sparrows "$*" 2>/dev/null; [ -z "$SPARROWS_RNS_DIR" ] || echo "$*" >&2; }
+
+[ -d "$D" ] || exit 0
+id "$U" >/dev/null 2>&1 || exit 0          # the first boot makes the user, then runs this
+# The folder first: from here on rns can't add, rename or swap anything in it
+chown "root:$U" "$D" && chmod 750 "$D" || exit 1
+rm -f "$D"/config.sparrows-*
+if [ -L "$D/config" ]; then
+	rm -f "$D/config"
+	log "SECURITY: $D/config was a link: removed. Put a full image on this unit (Sparrows Tao, Security audit)"
+fi
+[ ! -f "$D/config" ] || { chown "root:$U" "$D/config" && chmod 640 "$D/config"; }
+if [ -L "$D/interfaces" ] || { [ -e "$D/interfaces" ] && [ ! -O "$D/interfaces" ]; }; then
+	[ -z "$(ls -A "$D/interfaces/" 2>/dev/null)" ] || log "$D/interfaces was not root's and not empty: emptied"
+	rm -rf "$D/interfaces"
+fi
+mkdir -p "$D/interfaces" && chmod 755 "$D/interfaces"
+if [ -L "$D/storage" ]; then rm -f "$D/storage"; log "SECURITY: $D/storage was a link: removed"; fi
+mkdir -p "$D/storage" && chown "$U:$U" "$D/storage" && chmod 700 "$D/storage"
+exit 0

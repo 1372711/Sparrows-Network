@@ -102,22 +102,30 @@ mount_home() {
 }
 
 # The kept data, from the system side into /home. The old copies are deleted: on an SD card a deleted
-# file can survive in the card's spare space, which only LUKS protects
+# file can survive in the card's spare space, which only LUKS protects.
+# Copied by rns, whose folders these are: root copies nothing by name out of or into a folder rns can
+# rearrange, and hands nothing over through a link (2026-12-21, Sparrows Tao, "Security audit")
+RU=/usr/lib/sparrows/rns-user
 move() {
-	if [ -d /etc/lxmd ] && [ ! -e /home/lxmd ]; then
-		cp -a /etc/lxmd /home/lxmd && rm -rf /etc/lxmd && log "message store moved to /home/lxmd"
+	for N in $KEPT; do mkdir -p "/home/$N" && chown rns:rns "/home/$N"; done
+	move_in /etc/lxmd /home/lxmd && log "message store moved to /home/lxmd"
+	move_in /etc/nomadnetwork/storage /home/nomadnetwork/storage && log "page node identity moved to /home/nomadnetwork"
+	move_in /etc/nomadnetwork/own /home/nomadnetwork/own      # the owner's own pages and name
+	if [ -f /etc/nomadnetwork/guestbook.txt ] && [ ! -e /home/nomadnetwork/guestbook.txt ]; then   # the book of traces
+		$RU run cp -a /etc/nomadnetwork/guestbook.txt /home/nomadnetwork/ && rm -f /etc/nomadnetwork/guestbook.txt
 	fi
-	mkdir -p /home/nomadnetwork
-	if [ -d /etc/nomadnetwork/storage ] && [ ! -e /home/nomadnetwork/storage ]; then
-		cp -a /etc/nomadnetwork/storage /home/nomadnetwork/storage && rm -rf /etc/nomadnetwork/storage &&
-			log "page node identity moved to /home/nomadnetwork"
-	fi
-	for N in guestbook.txt own; do      # the book of traces, the owner's own pages and name
-		if [ -e "/etc/nomadnetwork/$N" ] && [ ! -e "/home/nomadnetwork/$N" ]; then
-			cp -a "/etc/nomadnetwork/$N" /home/nomadnetwork/ && rm -rf "/etc/nomadnetwork/$N"
-		fi
-	done
-	for N in $KEPT; do mkdir -p "/home/$N"; chown -R rns:rns "/home/$N"; done
+	return 0
+}
+# What is in the folder $1, into the folder $2, then $1 goes. Nothing when $1 isn't there, or $2 holds
+# something already. A copy cut short is taken out again: the data stays where it was
+move_in() {
+	[ -d "$1" ] && [ ! -L "$1" ] || return 1
+	[ -z "$(ls -A "$2" 2>/dev/null)" ] || return 1
+	$RU give "$1"
+	if $RU run sh -c 'mkdir -p "$2" && cp -a "$1/." "$2/"' sh "$1" "$2"; then rm -rf "$1"; return 0; fi
+	$RU run sh -c 'rm -rf "$1"/* "$1"/.[!.]*' sh "$2"
+	log "ERROR: $1 could not be copied to $2: it stays where it was"
+	return 1
 }
 
 setup() {
@@ -166,7 +174,11 @@ open() {
 # (sparrows-door seal). Any key that opens /home comes on stdin: the passphrase, or the old unlock key.
 # A new unlock key each time the list changes: an approver taken off the list can't open it any more.
 approvers_key() {
-	local OLD=/tmp/.sparrows-old.key NEW=/tmp/.sparrows-new.key    # /tmp is RAM, never the card
+	# In a folder of its own, new each time and root's alone: with a fixed name in /tmp, rns could have made
+	# the file first and read the passphrase in it (2026-12-21). /tmp is RAM, never the card
+	local T OLD NEW
+	T=$(mktemp -d /tmp/sparrows-home.XXXXXX) || { log "ERROR: no room in /tmp: nothing changed on /home"; return 1; }
+	OLD=$T/old NEW=$T/new
 	( umask 077; cat > "$OLD" )
 	mkdir -p /home/.sparrows && chmod 700 /home/.sparrows
 	if grep -q '^[0-9a-fA-F]\{128\}' "$APPROVERS" 2>/dev/null; then
@@ -174,12 +186,12 @@ approvers_key() {
 		# base64 (seen 2026-11-28: the key came out empty). Never add a key that isn't full length
 		( umask 077; python3 -I -c 'import base64, os, sys; sys.stdout.write(base64.b64encode(os.urandom(32)).decode())' > "$NEW" )
 		if [ "$(wc -c < "$NEW" 2>/dev/null)" -ne 44 ]; then
-			rm -f "$OLD" "$NEW"; log "ERROR: no unlock key could be made: nothing changed on /home"; return 1
+			rm -rf "$T"; log "ERROR: no unlock key could be made: nothing changed on /home"; return 1
 		fi
 		# A random key needs no slow key derivation (a passphrase does): quick on a Pi Zero too
 		if ! cryptsetup luksAddKey --batch-mode --pbkdf pbkdf2 --pbkdf-force-iterations 1000 \
 			--key-file="$OLD" "$P3" "$NEW"; then
-			rm -f "$OLD" "$NEW"; log "ERROR: the approvers' key could not be added to /home"; return 1
+			rm -rf "$T"; log "ERROR: the approvers' key could not be added to /home"; return 1
 		fi
 		[ ! -s "$UK" ] || cryptsetup luksRemoveKey --batch-mode "$P3" "$UK" 2>/dev/null
 		cp "$NEW" "$UK" && chmod 600 "$UK"
@@ -191,7 +203,7 @@ approvers_key() {
 		log "no approver in this image: /home opens by hand only (sparrows-unlock)"
 	fi
 	sha256sum "$APPROVERS" 2>/dev/null | cut -d' ' -f1 > /home/.sparrows/approvers.sha256
-	rm -f "$OLD" "$NEW"
+	rm -rf "$T"
 }
 
 # After an update, the approvers may have changed: seal a new key for the new list
@@ -233,7 +245,7 @@ open_key() {
 # An approver's erase (sparrows-door), or by hand. The lock first: seconds, and /home is unreadable for
 # good. Then the system partitions, from a copy of busybox in RAM, as the system is being wiped under it
 erase() {
-	local P
+	local P B
 	log "ERASING this unit: /home's lock, then the system, then off"
 	services stop
 	! is_open || umount /home
@@ -242,11 +254,12 @@ erase() {
 	dd if=/dev/zero of="$P3" bs=1M count=16 2>/dev/null
 	rm -rf /etc/sparrows/door
 	sync
-	cp /bin/busybox /tmp/bb
+	B=$(mktemp -d /tmp/sparrows-home.XXXXXX)/bb     # a new folder, root's alone: root runs what is in it
+	cp /bin/busybox "$B"
 	for P in "${DISK}p1" "${DISK}p2"; do
-		[ -b "$P" ] && /tmp/bb dd if=/dev/zero of="$P" bs=1M 2>/dev/null
+		[ -b "$P" ] && "$B" dd if=/dev/zero of="$P" bs=1M 2>/dev/null
 	done
-	/tmp/bb sync
+	"$B" sync
 	echo o > /proc/sysrq-trigger
 }
 

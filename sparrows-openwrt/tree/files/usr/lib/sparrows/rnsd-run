@@ -32,4 +32,5 @@ done
 [ "$M" -lt 60 ] || logger -t rnsd-run "Reticulum's shared socket still taken after 60 s: rnsd starts anyway, as a client. Stop the other Reticulum programs, then /etc/init.d/rnsd restart"
 # What rnsd starts with. No address found: no record, so the next time the device comes up rnsd restarts
 if [ -n "$DEV" ] && [ "$N" -lt 120 ]; then device > "$STATE" 2>/dev/null; else rm -f "$STATE" 2>/dev/null; fi
-exec /usr/bin/python3 -m RNS.Utilities.rnsd --config /etc/reticulum -s
+# No -s: it would log to a file in /etc/reticulum, which is root's since 2026-12-21. To logread instead
+exec /usr/bin/python3 -m RNS.Utilities.rnsd --config /etc/reticulum

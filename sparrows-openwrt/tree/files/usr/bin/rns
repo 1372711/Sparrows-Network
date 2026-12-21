@@ -5,4 +5,6 @@
 #   rns probe <...>     (rnprobe)
 [ -n "$1" ] || { sed -n '2,5s/^# \{0,1\}//p' "$0"; exit 1; }
 TOOL=$1; shift
-PYTHONPATH=/usr/lib/sparrows/python exec /usr/bin/python3 -m "RNS.Utilities.rn$TOOL" --config /etc/reticulum "$@"
+# As the user rns, like rnsd: root would load and write what is in a folder that is not root's (2026-12-21)
+PYTHONPATH=/usr/lib/sparrows/python exec /usr/lib/sparrows/rns-user run \
+	/usr/bin/python3 -m "RNS.Utilities.rn$TOOL" --config /etc/reticulum "$@"
