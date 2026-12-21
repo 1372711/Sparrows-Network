@@ -23,7 +23,15 @@ ID=$(echo "$MAC" | tr -d ':' | tail -c 5)
 uci set system.@system[0].hostname="$ROLE-$ID"
 uci set system.@system[0].log_size='16'
 uci set system.@system[0].cronloglevel='9'
+# No time client: OpenWrt starts one by default, asking names on the Internet for the time. In the
+# village, whoever answers those names (a false RA on the open Wi-Fi is enough) would set the clock, and
+# a clock that never goes back would keep a wrong date for good (2026-12-21, Sparrows Tao, "Security audit")
+uci -q get system.ntp >/dev/null || uci set system.ntp='timeserver'
+uci set system.ntp.enabled='0'
+uci set system.ntp.enable_server='0'
+uci set system.ntp.use_dhcp='0'
 uci commit system
+[ ! -x /etc/init.d/sysntpd ] || /etc/init.d/sysntpd disable
 
 # --- Login text: /etc/sparrows/banner (edit it in the build tree), filled in for this unit ---
 # What it does, from its uses, e.g. "hedge: ports wire, 2.4 GHz flyway+feeder, 5 GHz feeder".
