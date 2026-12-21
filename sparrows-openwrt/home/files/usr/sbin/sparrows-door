@@ -48,6 +48,7 @@ RNSDIR = DOOR + "/rns"
 APPROVERS = os.environ.get("SPARROWS_APPROVERS", "/etc/sparrows/approvers")
 OPENSSL = os.environ.get("SPARROWS_OPENSSL", "openssl")
 TRANSPORT_ID = os.environ.get("SPARROWS_RNSD", "/etc/reticulum") + "/storage/transport_identity"
+NO = os.environ.get("SPARROWS_DOOR_NO", "/var/run/sparrows/door.no")      # RAM: gone at the next boot
 APP, ASPECT = "sparrows", "door"
 
 
@@ -412,6 +413,7 @@ class Door:
             return umsgpack.packb({"ok": False, "error": "old answer: ask again"})
         if action == "reject":
             log("approver %s said no: /home stays locked until the next boot" % who)
+            said_no(True)
             self.later(self.done.set)
             return umsgpack.packb({"ok": True, "state": "stays locked"})
         if action == "accept":
@@ -490,7 +492,10 @@ class Door:
             # Often at first, then every 15 min: an approver may come by later
             if n % (12 if n < 180 else 90) == 0:
                 try:
-                    self.dest.announce(app_data=self.unit.encode())
+                    # No name in it (2026-12-21): the approver knows this door by its address, and gets the
+                    # unit's name inside the link, once it proved who it is. An announce goes to anyone,
+                    # through an uplink to the whole world, at the very moment the unit restarted
+                    self.dest.announce()
                 except Exception as e:            # rnsd restarting: the next announce goes through
                     log("announce failed (%s): trying again later" % type(e).__name__)
             n += 1
@@ -520,9 +525,26 @@ def wait_rnsd():
         time.sleep(3)
 
 
+def said_no(now=False):
+    """An approver's no holds until the next boot, even when this program starts again (rnsd restarted, a
+    LoRa board plugged in). Kept in RAM, so the next boot asks again. True when a no was said"""
+    if now:
+        try:
+            os.makedirs(os.path.dirname(NO), exist_ok=True)
+            with open(NO, "w") as f:
+                f.write("no\n")
+        except OSError as e:
+            log("could not note the no (%s)" % type(e).__name__)
+    return os.path.exists(NO)
+
+
 def run():
     if home("locked").returncode != 0:
         return                                    # no /home here, or already open
+    if said_no():
+        log("an approver said no since this boot: not asking again. To ask anyway: rm %s, then "
+            "/etc/init.d/sparrows-door restart" % NO)
+        return
     token_restore()                               # a rewritten card: the door and its keys come back
     if not approvers() or not (os.path.isdir(SEALED) and os.listdir(SEALED)):
         log("no approver for this unit: /home opens by hand only (sparrows-unlock)")
