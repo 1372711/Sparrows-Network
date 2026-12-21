@@ -128,7 +128,8 @@ the same, by hand:  sudo wg-quick up $WGIF"
 wheel() {      # Reticulum's wheel, as the units pin it: version and sha256 from tree/role.conf
 	local H U F
 	[ -f "$ROLECONF" ] || die "No $ROLECONF: run this from the kit (sparrows-openwrt/hub/), where tree/role.conf is next to it."
-	read -r H U < <(grep -oE '[0-9a-f]{64} +https://[^ ]*/rns-[0-9][^ /]*\.whl' "$ROLECONF" | head -n 1)
+	# "|| true": with nothing found, read fails and set -e would end the script without the words below
+	read -r H U < <(grep -oE '[0-9a-f]{64} +https://[^ ]*/rns-[0-9][^ /]*\.whl' "$ROLECONF" | head -n 1) || true
 	[ -n "${U:-}" ] || die "No Reticulum (rns) wheel in $ROLECONF"
 	if [ -f "$PY/.wheel" ] && [ "$(cat "$PY/.wheel")" = "$H" ]; then say "Reticulum: ${U##*/}, already there"; return 0; fi
 	F=$(mktemp)
@@ -226,6 +227,7 @@ cmd_install() {
 	say "3. Its user, $USER_ (no login, no password)"
 	if [ -z "$R" ] && ! id "$USER_" >/dev/null 2>&1; then
 		useradd --system --home-dir /var/lib/sparrows-hub --shell /usr/sbin/nologin "$USER_"
+		mkdir -p "$STATE" && : > "$STATE/user-made"    # uninstall removes only a user made here
 	fi
 	mkdir -p "$STATE" "$RNSDIR"
 	say "4. The tunnel"
@@ -354,7 +356,7 @@ cmd_status() {
 }
 
 cmd_uninstall() {
-	local A
+	local A MADE=0
 	need_root uninstall
 	read -r -p "Stop the hub and remove its tunnel, keys, Reticulum identity and config? The nests then can't reach it. Type yes: " A
 	[ "$A" = yes ] || die "Nothing changed."
@@ -362,8 +364,12 @@ cmd_uninstall() {
 	run systemctl disable --now "wg-quick@$WGIF" 2>/dev/null || true
 	rm -f "$UNIT" "$WGCONF"
 	run systemctl daemon-reload
+	# The user goes only if install made it: another rnsd on this VPS may run as a user of that name. An
+	# install from before 2026-12-21 left no mark: a user whose home is the hub's own folder is its own
+	if [ -f "$STATE/user-made" ] || [ "$(getent passwd "$USER_" | cut -d: -f6)" = /var/lib/sparrows-hub ]; then MADE=1; fi
 	rm -rf "$STATE" "$LIB" "${PY%/python}"
-	[ -n "$R" ] || ! id "$USER_" >/dev/null 2>&1 || userdel "$USER_" 2>/dev/null || true
+	if [ -z "$R" ] && [ "$MADE" = 1 ]; then userdel "$USER_" 2>/dev/null || true
+	elif [ "$MADE" = 0 ]; then say "The user $USER_ stays: it was there before the hub."; fi
 	say "Removed. The packages (wireguard-tools, python3...) stay. Close the UDP port in the VPS's firewall if you opened it."
 }
 
