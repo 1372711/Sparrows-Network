@@ -669,7 +669,7 @@ chmod 755 $D/own/pages/forum.mu          # only for a page that is a program (li
 # Your own name in the announces (48 characters at most), followed by the unit's or alone (2026-12-20).
 # It restarts the page node itself
 sparrows-name 'The garden relay'           # "The garden relay (tree-53d0)": the unit's name in brackets
-sparrows-name 'Retipedia_example' alone       # "Retipedia_example", as written: nothing ties it to the radio
+sparrows-name 'Reticulum_Node' alone       # "Reticulum_Node", as written: nothing ties it to the radio
 sparrows-name                              # the name announced now
 sparrows-name default                      # back to "Sparrows-Network (tree-53d0)"
 
@@ -860,7 +860,7 @@ sparrows-uplink hub 203.0.113.7 51820 <hub key> fdxx:xxxx:xxxx:1     # the line 
 sparrows-uplink key                         # that key again, and the nest's address in the tunnel
 
 # 3. The page node's name, on the unit that serves the pages (a tree, or this nest)
-sparrows-name 'Retipedia_example' alone        # or without alone:  "Retipedia_example (tree-53d0)"
+sparrows-name 'Reticulum_Node' alone        # or without alone:  "Reticulum_Node (tree-53d0)"
 
 # Change the home Wi-Fi or the hub: the same command again. Undo, on the nest (Wi-Fi, hub and key
 # forgotten, the uplink down), then on the VPS: ./hub/sparrows-hub remove <its key>
@@ -880,7 +880,7 @@ nft list table inet sparrows_uplink         # the filter
                                             # links to the world, and the entry points discovered
 
 # On a phone in the village (Sideband, MeshChat, Nomad Network): nodes from outside show up within
-# the hour. From a Reticulum app outside: the village's page nodes do too (Retipedia_example)
+# the hour. From a Reticulum app outside: the village's page nodes do too (Reticulum_Node)
 
 # What must NOT answer (the filter), from a laptop on the home box's Wi-Fi:
 ping <the nest's IPv4 from the box>         # nothing
