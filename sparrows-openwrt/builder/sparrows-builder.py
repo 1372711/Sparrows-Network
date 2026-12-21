@@ -11,6 +11,9 @@ Safety (the Sparrows Tao, "Security audit"):
 - The page's address ends with a key, after #. The browser never sends that part in a request; the page
   sends it in a header, and every request for the API without it is refused. So another web page open
   in the same browser can't drive it.
+- That address is never given to the browser on its command line, which every account of this computer
+  can read (2026-12-21): the browser opens a small file that only you can read, which sends it to the
+  page, and the file goes as soon as the page has answered once.
 - The Host header must be this address, so a web page can't reach it under a name of its own (DNS
   rebinding), and an Origin header, when there is one, must be this address too.
 - Secrets (a radio key, an SSH key's passphrase, the sudo password) go to build.sh on stdin, or to sudo
@@ -30,6 +33,7 @@ import secrets
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -47,6 +51,7 @@ KEY = secrets.token_urlsafe(24)
 PORT = 0                                        # set once the server listens
 CONTAINER = False                               # --container: in the builder's container
 HOST_DIR = ""                                   # there, the build folder as the person's computer names it
+DOOR = None                                     # the small file that sends the browser to the page (page_file)
 MAX_BODY = 64 * 1024
 KEEP_LINES = 4000                               # the log keeps the last lines of a job
 
@@ -353,7 +358,10 @@ class Handler(BaseHTTPRequestHandler):
         return o is None or o in ("http://127.0.0.1:%d" % PORT, "http://localhost:%d" % PORT)
 
     def _key_ok(self):
-        return hmac.compare_digest(self.headers.get("X-Sparrows-Key", ""), KEY)
+        ok = hmac.compare_digest(self.headers.get("X-Sparrows-Key", "").encode(), KEY.encode())
+        if ok and DOOR:
+            page_file_gone()                      # the page is open: nobody needs the file any more
+        return ok
 
     def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -702,6 +710,50 @@ def stop_signal(signum, frame):
     raise KeyboardInterrupt
 
 
+def page_file(url):
+    """A file of this user's alone (0600) that sends the browser to the page: its path, or None. In the
+    build folder first: a browser from a Snap can't read /tmp, nor a folder whose name starts with a dot"""
+    global DOOR
+    html = ('<!DOCTYPE html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Sparrows</title>'
+            '<meta http-equiv="refresh" content="0;url=%s"><p><a href="%s">Sparrows builder</a></p>' % (url, url))
+    for make in (lambda: KIT / "build", lambda: Path(tempfile.mkdtemp(prefix="sparrows-"))):
+        try:
+            folder = make()
+            folder.mkdir(exist_ok=True)
+            f = folder / "open-the-page.html"
+            f.unlink(missing_ok=True)
+            fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(html)
+            if f.stat().st_mode & 0o077:         # a folder that keeps no rights (a USB stick, a share)
+                f.unlink()
+                continue
+            DOOR = f
+            return f
+        except OSError:
+            continue
+    return None
+
+
+def page_file_gone():
+    global DOOR
+    f, DOOR = DOOR, None
+    if not f:
+        return
+    try:
+        f.unlink(missing_ok=True)
+        if f.parent != KIT / "build":
+            f.parent.rmdir()
+    except OSError:
+        pass
+
+
+def open_browser(url):
+    f = page_file(url)
+    if f:
+        webbrowser.open(f.as_uri())
+
+
 def in_container():
     """A container engine's own marks: Docker writes /.dockerenv, Podman /run/.containerenv"""
     return os.environ.get("SPARROWS_CONTAINER") == "1" and (os.path.exists("/.dockerenv")
@@ -755,7 +807,7 @@ def main():
         print("  Running as root: better as your own user (the build needs no root; the SD card asks for sudo).")
     sys.stdout.flush()
     if not a.no_browser and not CONTAINER:
-        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.5, open_browser, [url]).start()
     # A stop from the container engine (SIGTERM) closes it as Ctrl+C does. As the container's first
     # process it would otherwise be ignored, and the engine would kill it ten seconds later
     signal.signal(signal.SIGTERM, stop_signal)
@@ -770,6 +822,7 @@ def main():
                 print("The card was being written: write it again before using it.")
             JOB.stop()
         srv.server_close()
+        page_file_gone()
         print("Builder page closed.")
 
 

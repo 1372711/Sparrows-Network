@@ -85,6 +85,9 @@ if not defined KEY (
   goto :fail
 )
 
+rem The container gets it from this window's environment, not from a command line
+set "SPARROWS_PAGE_KEY=%KEY%"
+
 rem ---- 4. The container: built here from builder\Containerfile (quick after the first time) ----
 echo.
 echo  EN  Preparing the builder. The first time takes a few minutes: it downloads a small Linux.
@@ -107,7 +110,7 @@ rem ---- 6. Run it. Podman maps your user into the container (keep-id) so it can
 rem SPARROWS_LATEST=copy: build\images\latest is a copy, as Windows can't follow the container's links
 set "USERNS="
 if /i "%ENGINE%"=="podman" set "USERNS=--userns=keep-id"
-%ENGINE% run --rm -it --name sparrows-builder --platform linux/amd64 %USERNS% -p 127.0.0.1:%PORT%:8471 -v "%KIT%:/sparrows" -v "%PUB%:/pubkeys:ro" -v sparrows-work:/work -e SPARROWS_PAGE_KEY=%KEY% -e "SPARROWS_HOST_DIR=%HERE%" -e SPARROWS_SSH_DIR=/pubkeys -e SPARROWS_LATEST=copy %IMG%
+%ENGINE% run --rm -it --name sparrows-builder --platform linux/amd64 %USERNS% -p 127.0.0.1:%PORT%:8471 -v "%KIT%:/sparrows" -v "%PUB%:/pubkeys:ro" -v sparrows-work:/work -e SPARROWS_PAGE_KEY -e "SPARROWS_HOST_DIR=%HERE%" -e SPARROWS_SSH_DIR=/pubkeys -e SPARROWS_LATEST=copy %IMG%
 
 if defined PUB rmdir /s /q "%PUB%" >nul 2>nul
 echo.

@@ -53,7 +53,8 @@ fi
 # ---- 2. Your SSH key: the stations let in only the computers whose public key is in their image ----
 PUB=$(mktemp -d "${TMPDIR:-/tmp}/sparrows-pub.XXXXXX") || exit 1
 OPENER=''
-cleanup() { rm -rf "$PUB"; [ -z "$OPENER" ] || kill "$OPENER" 2>/dev/null; }
+DOOR=$(mktemp -d "${TMPDIR:-/tmp}/sparrows-page.XXXXXX") || exit 1    # yours alone: the file that opens the page
+cleanup() { rm -rf "$PUB" "$DOOR"; [ -z "$OPENER" ] || kill "$OPENER" 2>/dev/null; }
 trap cleanup EXIT
 if ! ls "$HOME"/.ssh/*.pub >/dev/null 2>&1 && command -v ssh-keygen >/dev/null 2>&1; then
 	say "EN  You have no SSH key yet. The stations have no password: they let in only the computers whose key is in their image." \
@@ -76,6 +77,11 @@ chmod 755 "$PUB"; chmod 644 "$PUB"/* 2>/dev/null || true
 # ---- 3. The page's key: only the browser tab opened with it can use the page ----
 KEY=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 [ "${#KEY}" -eq 48 ] || fail "EN  Could not make a key. / FR  Impossible de créer une clé. / ES  No se pudo crear una clave."
+# Never on a command line: any account of this computer can read those (2026-12-21). The container gets it
+# from this shell's environment, the browser from a file only you can read
+export SPARROWS_PAGE_KEY="$KEY"
+( umask 077; printf '<!DOCTYPE html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Sparrows</title><meta http-equiv="refresh" content="0;url=%s"><p><a href="%s">Sparrows builder</a></p>\n' \
+	"http://127.0.0.1:$PORT/#$KEY" "http://127.0.0.1:$PORT/#$KEY" > "$DOOR/open-the-page.html" )
 
 # ---- 4. The container: built here from builder/Containerfile (quick after the first time) ----
 say "" "EN  Preparing the builder. The first time takes a few minutes: it downloads a small Linux." \
@@ -92,8 +98,8 @@ say "" "EN  Preparing the builder. The first time takes a few minutes: it downlo
 	i=0
 	while [ "$i" -lt 300 ]; do
 		if curl -s -o /dev/null --noproxy '*' "http://127.0.0.1:$PORT/"; then
-			if [ "$(uname)" = Darwin ]; then open "http://127.0.0.1:$PORT/#$KEY"
-			else xdg-open "http://127.0.0.1:$PORT/#$KEY" >/dev/null 2>&1 || true; fi
+			if [ "$(uname)" = Darwin ]; then open "$DOOR/open-the-page.html"
+			else xdg-open "$DOOR/open-the-page.html" >/dev/null 2>&1 || true; fi
 			exit 0
 		fi
 		sleep 1; i=$((i + 1))
@@ -110,7 +116,7 @@ if [ "$ENGINE" = docker ] && [ "$(uname)" = Linux ] && [ "$(id -u)" != 0 ]; then
 "$ENGINE" run --rm -it --name sparrows-builder --platform linux/amd64 $USERNS \
 	-p "127.0.0.1:$PORT:8471" \
 	-v "$KIT:/sparrows" -v "$PUB:/pubkeys:ro" -v sparrows-work:/work \
-	-e SPARROWS_PAGE_KEY="$KEY" -e SPARROWS_HOST_DIR="$HERE" -e SPARROWS_SSH_DIR=/pubkeys \
+	-e SPARROWS_PAGE_KEY -e SPARROWS_HOST_DIR="$HERE" -e SPARROWS_SSH_DIR=/pubkeys \
 	"$IMG"
 
 echo
