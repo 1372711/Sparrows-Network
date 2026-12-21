@@ -32,6 +32,7 @@ cd sparrows-openwrt && mkdir -p keys secrets
 #          sparrows-openwrt/trust/         OpenWrt's public keys, to check its signature
 #          sparrows-openwrt/signer/        sparrows-sign: signer keys and signed light updates (layers)
 cd sparrows-openwrt
+mkdir -p keys secrets && chmod 700 secrets                  # out of git, so not in a fresh copy
 cp ~/.ssh/id_ed25519.pub keys/admin.pub                    # the build refuses to run without a key
 printf "COUNTRY='DE'\n" > local.conf                        # where the units stand (ISO 3166): its radio rules apply
 printf '%s' 'the-flyway-passphrase' > secrets/flyway.key   # 5 GHz flyway (perch) only: same as the running flyway
@@ -407,7 +408,9 @@ ls build/images/<earlier version>/
 # Before the first commit, in the build tree: a pseudonym and a no-reply address
 git config user.name "sparrow-7"
 git config user.email "<id>+<account>@users.noreply.github.com"   # GitHub's no-reply address for the account
-git log --format='%an <%ae>' | sort -u      # who the commits already made are signed by
+git config --global user.useConfigOnly true   # no name set = git refuses, instead of making one up
+git log --all --format='%an <%ae>%n%cn <%ce>' | sort -u      # who the commits already made are signed by
+git for-each-ref refs/tags --format='%(taggername) %(taggeremail)' | sort -u    # and the tags
 
 # The project's SSH key, with a neutral comment (build.sh drops comments anyway)
 ssh-keygen -t ed25519 -C "sparrows-admin"
@@ -617,8 +620,9 @@ rnpath <a tree's or a nest's address>        # a path: the village is reachable 
 F=/etc/nomadnetwork/guestbook.txt; mount | grep -q ' /home ' && F=/home/nomadnetwork/guestbook.txt
 cat "$F"                                     # read it all
 grep -n 'some words' "$F"                    # find a trace that harms someone
-sed -i '12d' "$F"                            # remove line 12 (the number grep printed)
-: > "$F"                                     # empty the book
+AS="/usr/lib/sparrows/rns-user run"          # the book is rns's: changed as rns, never as root
+$AS sed -i '12d' "$F"                        # remove line 12 (the number grep printed)
+$AS sh -c ': > "$1"' sh "$F"                 # empty the book
 
 # Verify from a laptop: in Nomad Network or MeshChat, open "Sparrows-Network (tree-xxxx)", write in
 # "Leave a trace", press "Leave it here": the page says thank you and shows the trace on top.
@@ -659,7 +663,8 @@ vi $D/own/pages/own.mu                   # your first page: the Sparrows page li
 chmod 755 $D/own/pages/forum.mu          # only for a page that is a program (like guestbook.mu)
 # A page that is a program keeps its data in $D/own too (not in pages/, which is rebuilt at each start)
 
-chown -R rns:rns $D/own
+# Whose files they are: nothing to do, the page node's start gives own/ to rns (2026-12-21). By hand:
+/usr/lib/sparrows/rns-user give $D/own   # never chown -R: OpenWrt's follows links, out of the folder
 
 # Your own name in the announces (48 characters at most), followed by the unit's or alone (2026-12-20).
 # It restarts the page node itself
@@ -751,6 +756,20 @@ batctl tp <other MAC>
 
 # ---- On the unit while a copy runs: is the processor the limit? ----
 top        # dropbear (SSH) or kcryptd (the locked /home) near the top = yes
+### audit-check
+# On a tree or a nest, as root, once it runs a version made after 2026-12-21. Not yet tested on a unit
+ls -ld /etc/reticulum /etc/reticulum/*
+#   root rns   /etc/reticulum, config         rns can read them, not change them
+#   root root  interfaces                     and empty
+#   rns  rns   storage
+find /etc /usr /www /lib /bin /sbin -user rns | grep -v -e '^/etc/reticulum/storage' -e '^/etc/nomadnetwork' \
+    -e '^/etc/lxmd' -e '^/etc/sparrows/layers' -e '^/etc/sparrows/carrier' -e '^/www/sparrows/village'
+#   nothing. A line here is a system file that belongs to rns: put a full image on this unit
+rns status                                    # as before; it now runs as rns
+uci get system.ntp.enabled                    # 0: no time client
+logread -e sparrows | grep -i security        # nothing
+
+# Undo: flash the image of the version before (its folder in build/images). Nothing else to put back
 ### card-copy
 # Not yet tested. The unit off, its card in the laptop's reader. In sparrows-openwrt/:
 lsblk -po NAME,SIZE,FSTYPE                      # the card: its 3rd partition is crypto_LUKS (here /dev/sdX3)
@@ -764,7 +783,7 @@ sha256sum /mnt/unithome/nomadnetwork/own/zim/<big file>   # the same as the file
 sudo umount /mnt/unithome && sudo cryptsetup close unithome
 
 # Card back in the unit, boot, open /home (an approver, or sparrows-unlock). Then on the unit:
-chown -R rns:rns /home/nomadnetwork/own
+/usr/lib/sparrows/rns-user give /home/nomadnetwork/own && /etc/init.d/nomadnet restart
 ### builder
 # On the admin laptop, in the build tree, on a desktop: the page opens in the browser
 cd sparrows/sparrows-openwrt
