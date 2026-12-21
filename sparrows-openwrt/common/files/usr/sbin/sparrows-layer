@@ -283,8 +283,19 @@ workdir() {
 
 # ---------------------------------------------------------------- health: as well as before
 # What holds now, among: dropbear runs; batman has a neighbour; rnsd runs; the Wi-Fi client is
-# connected; an access point runs; RAs are sent (a nest). After an install, each of these that held
-# before must hold again
+# connected; an access point is on the air, on each band; RAs are sent (a nest). After an install, each
+# of these that held before must hold again.
+# "On the air" as the radio itself says (iw dev: an AP with a name and a channel), not "hostapd runs":
+# OpenWrt starts hostapd at boot whatever the Wi-Fi does, so a layer that broke it was kept (2026-12-21)
+aps() {
+	iw dev 2>/dev/null | awk '
+		function done() { if (ap && name && ch) print (ch < 4000 ? "ap2" : ch < 5925 ? "ap5" : "ap6"); ap = name = ch = 0 }
+		/^[ \t]*Interface / { done() }
+		$1 == "ssid" && NF > 1 { name = 1 }
+		$1 == "type" { ap = ($2 == "AP") }
+		$1 == "channel" { ch = substr($3, 2) + 0 }
+		END { done() }' | sort -u
+}
 facts() {
 	[ -z "${SPARROWS_TEST_FACTS+x}" ] || { echo "$SPARROWS_TEST_FACTS"; return; }
 	F=''
@@ -292,7 +303,7 @@ facts() {
 	command -v batctl >/dev/null 2>&1 && [ -n "$(batctl n -H 2>/dev/null)" ] && F="$F batman"
 	ps w 2>/dev/null | grep -q '[R]NS.Utilities.rnsd' && F="$F rnsd"
 	iw dev wsta link 2>/dev/null | grep -q Connected && F="$F wsta"
-	pidof hostapd >/dev/null 2>&1 && F="$F ap"
+	for X in $(aps); do F="$F $X"; done
 	pidof odhcpd >/dev/null 2>&1 && F="$F nest"
 	echo "${F# }"
 }
@@ -440,7 +451,7 @@ cmd_rollback() {
 cmd_boot() {
 	[ -f "$PENDING" ] || return 0
 	NUMBER=$(sed -n "s/^NUMBER='\([0-9]*\)'$/\1/p" "$PENDING")
-	FACTS=$(sed -n "s/^FACTS='\([a-z ]*\)'$/\1/p" "$PENDING")
+	FACTS=$(sed -n "s/^FACTS='\([a-z0-9 ]*\)'$/\1/p" "$PENDING")
 	BOOTS=$(sed -n "s/^BOOTS='\([0-9]*\)'$/\1/p" "$PENDING")
 	digits "$BOOTS" 3 || BOOTS=9
 	BOOTS=$((BOOTS + 1))
