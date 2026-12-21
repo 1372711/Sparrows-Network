@@ -7,6 +7,7 @@
 # Kept in guestbook.txt next to the page node's identity: /home/nomadnetwork on a Pi whose locked
 # /home is open, /etc/nomadnetwork otherwise. One message per line, newest last, 300 kept.
 # Status: NOT YET TESTED on a unit.
+import fcntl
 import os
 
 LANG = os.environ.get("var_lang", "en")
@@ -68,19 +69,24 @@ def read():
         return []
 
 
-entries = read()
 said = clean(os.environ.get("field_message", ""))
 added = False
-if len(said) >= 2 and (not entries or entries[-1] != said):
-    entries = (entries + [said])[-KEEP:]
+if len(said) >= 2:
+    # One writer at a time, from the reading to the writing: each visit is a program of its own, and
+    # traces left at the same moment erased each other (2026-12-21: of 40 sent at once, 7 were kept)
     try:
-        tmp = BOOK + ".new"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write("\n".join(entries) + "\n")
-        os.replace(tmp, BOOK)
-        added = True
+        with open(BOOK + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            entries = read()
+            if not entries or entries[-1] != said:
+                tmp = BOOK + ".new"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write("\n".join((entries + [said])[-KEEP:]) + "\n")
+                os.replace(tmp, BOOK)
+                added = True
     except OSError:
         pass
+entries = read()
 
 out = ["#!c=0", ">Sparrows-Network", "", ">>" + T["title"], "", T["intro"], ""]
 if added:
