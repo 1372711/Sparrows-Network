@@ -67,7 +67,7 @@ sed -e "s|@NAME@|$ROLE-$ID|" -e "s|@ROLE@|$WHAT|" -e "s|@RELEASE@|$REL|" -e "s|@
 for L in /sys/class/leds/*; do
 	[ -e "$L" ] || continue
 	N=${L##*/}
-	S=led_sparrows_$(echo "$N" | tr -c 'a-z0-9\n' '_')
+	S=led_sparrows_$(echo "$N" | tr -c 'A-Za-z0-9\n' '_')      # A Pi has ACT and PWR: capitals count
 	# Already set up by the device (any led section for it that isn't ours)? Leave it
 	uci -q show system | grep -v "^system\.$S\." | grep -q "\.sysfs='$N'$" && continue
 	uci set system.$S=led
