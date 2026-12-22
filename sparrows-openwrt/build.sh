@@ -96,7 +96,7 @@
 #                        Out of git, like the rest of keys/
 set -euo pipefail
 
-VER="${VER:-25.12.6}"     # 2026-10-18, security fixes. Check https://downloads.openwrt.org/releases/ for the latest 25.12.x
+VER="${VER:-25.12.7}"     # 2026-12-20, security fixes (Wi-Fi, web server, DNS, SSH). Check https://downloads.openwrt.org/releases/ for the latest 25.12.x
 UI="${UI:-0}"             # 1 = add the web interface where profiles.txt allows it
 CHECK_SIG="${CHECK_SIG:-1}"
 CHECK_RULES="${CHECK_RULES:-1}"
@@ -1713,7 +1713,7 @@ menu() {
 			w) if [ "$UI" = 1 ]; then UI=0; else UI=1; fi; continue ;;
 			s) write_sd; continue ;;
 			n) add_device; continue ;;
-			v) T=$(ask "Release (now $VER), e.g. 25.12.6: ")
+			v) T=$(ask "Release (now $VER), e.g. 25.12.7: ")
 			   if [[ "$T" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]; then VER=$T; else echo "Not a release number."; fi
 			   continue ;;
 		esac
