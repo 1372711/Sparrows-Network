@@ -88,11 +88,13 @@ read_key() {
 	if [ -t 0 ]; then
 		# read -s hides what is typed (busybox ash has it; OpenWrt has no stty, seen 2026-11-28). If a
 		# shell lacks -s, read fails, KEY stays empty and "too short" stops it: nothing is ever shown
-		printf 'Passphrase for /home: '; read -rs KEY; printf '\nAgain: '; read -rs K2; echo
+		printf 'Passphrase for /home: '; IFS= read -rs KEY; printf '\nAgain: '; IFS= read -rs K2; echo
 		[ "$KEY" = "$K2" ] || die "Not the same. Nothing done."
 	else
-		read -r KEY
+		IFS= read -r KEY
 	fi
+	# A space at an end was dropped here but not by cryptsetup's own question: that /home never opened by hand
+	case "$KEY" in ' '*|*' ') die "No space at the start or the end of the passphrase. Nothing done." ;; esac
 	[ "${#KEY}" -ge 20 ] || die "Passphrase too short (at least 20 characters). Nothing done."
 }
 
