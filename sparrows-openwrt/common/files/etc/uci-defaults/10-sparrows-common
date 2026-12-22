@@ -108,5 +108,7 @@ uci commit network
 # --- Light updates: the check at boot after a layer is installed (sparrows-layer). It ends at once
 # when no layer waits for its check
 [ ! -x /etc/init.d/sparrows-layer ] || /etc/init.d/sparrows-layer enable
+# ...and, early at boot, the way back from an update that a power cut stopped halfway
+[ ! -x /etc/init.d/sparrows-undo ] || /etc/init.d/sparrows-undo enable
 
 exit 0

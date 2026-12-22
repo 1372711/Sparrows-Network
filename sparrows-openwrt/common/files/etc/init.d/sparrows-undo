@@ -1,0 +1,14 @@
+#!/bin/sh /etc/rc.common
+# Sparrows-Network: a light update (or its rollback) that a power cut stopped halfway leaves a mark. Early
+# at boot, before the first-boot files run (S10boot), the previous files come back. No mark: nothing to do.
+# Comes only with a full image, like sparrows-layer itself: a layer can't change the way back.
+# Status: NOT YET TESTED on a unit. Tried 2026-12-22 on a laptop, with a cut at every step.
+
+START=05
+
+boot() {
+	[ -f /etc/sparrows/layer.writing ] || return 0
+	/usr/sbin/sparrows-layer undo
+	touch /tmp/sparrows-layer.undone        # the log isn't running yet: sparrows-layer (S99) says it there
+}
+start() { :; }
