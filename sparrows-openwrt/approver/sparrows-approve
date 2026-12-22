@@ -149,6 +149,11 @@ def accept_answer(ident, req):
     return back, None
 
 
+def plain(s):
+    """Text a door sent, fit for this terminal: a stolen unit's door could send codes that rewrite the screen"""
+    return "".join(c if c.isprintable() else "?" for c in str(s))[:200]
+
+
 def doors():
     out = {}
     try:
@@ -218,7 +223,8 @@ class Watch:
                 print("door %s: no answer (are you on its approver list?)" % h); link.teardown(); return
             req = umsgpack.unpackb(r)
             if "error" in req:
-                print("door %s: %s" % (h, req["error"])); link.teardown(); return
+                print("door %s: %s" % (h, plain(req["error"]))); link.teardown(); return
+            req["unit"] = plain(req["unit"])
             if req["boot"] in self.seen:                # this request was already answered or skipped
                 link.teardown(); return
             self.seen.add(req["boot"])
@@ -266,7 +272,7 @@ class Watch:
                 msg.update(action="erase", unit=req["unit"])
             r = self.request(link, "/decide", umsgpack.packb(msg))
             res = umsgpack.unpackb(r) if r else {"ok": False, "error": "no answer"}
-            print("%s: %s" % (req["unit"], res.get("state") if res.get("ok") else "NOT DONE, " + res.get("error", "?")))
+            print("%s: %s" % (req["unit"], plain(res.get("state") if res.get("ok") else "NOT DONE, %s" % res.get("error", "?"))))
             if r is None:
                 # Not decided: the unit's rnsd or door restarted meanwhile (seen 2026-12-13 on tree-53d0).
                 # If that same request comes again, show it again; a door that restarted asks anew anyway
