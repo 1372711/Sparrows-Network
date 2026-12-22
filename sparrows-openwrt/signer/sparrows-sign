@@ -40,8 +40,8 @@ except ImportError:
              "python3-cryptography ; elsewhere  pip install cryptography")
 
 MAX = 4 * 1024 * 1024
-RE_KIND = re.compile(r"^[a-z][A-Za-z0-9._,+-]*@[A-Za-z0-9_][A-Za-z0-9._,+-]*$")
-RE_PATH = re.compile(r"^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$")
+RE_KIND = re.compile(r"^[a-z][A-Za-z0-9._,+-]*@[A-Za-z0-9_][A-Za-z0-9._,+-]*\Z")
+RE_PATH = re.compile(r"^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*\Z")
 
 
 def die(msg):
@@ -183,8 +183,8 @@ def parse_manifest(man):
 
 
 def cmd_bundle(root, listfile, number, kind, base, version, out, secret):
-    if not (re.match(r"^[0-9]{14}$", number) and RE_KIND.match(kind) and re.match(r"^[0-9a-f]{64}$", base)
-            and re.match(r"^[A-Za-z0-9._+-]+$", version)):
+    if not (re.match(r"^[0-9]{14}\Z", number) and RE_KIND.match(kind) and re.match(r"^[0-9a-f]{64}\Z", base)
+            and re.match(r"^[A-Za-z0-9._+-]+\Z", version)):
         die("bundle: bad number, kind, base or version")
     fp, key = load_secret(secret)
     paths = sorted(set(p.strip().lstrip("/") for p in open(listfile) if p.strip()))

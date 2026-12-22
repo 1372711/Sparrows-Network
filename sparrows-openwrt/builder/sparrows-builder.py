@@ -55,16 +55,16 @@ DOOR = None                                     # the small file that sends the 
 MAX_BODY = 64 * 1024
 KEEP_LINES = 4000                               # the log keeps the last lines of a job
 
-RE_VER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$")
-RE_ROLE = re.compile(r"^[a-z][a-z0-9+-]{0,40}$")
-RE_TARGET = re.compile(r"^[a-z0-9_-]+/[a-z0-9_-]+$")
-RE_PROFILE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.,-]{0,80}$")
-RE_TX = re.compile(r"^(-|[0-9]|[12][0-9]|30)$")
-RE_USES = re.compile(r"^uses=[a-z+-]+,[a-z+-]+,[a-z+-]+,[a-z+-]+$")
+RE_VER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?\Z")
+RE_ROLE = re.compile(r"^[a-z][a-z0-9+-]{0,40}\Z")
+RE_TARGET = re.compile(r"^[a-z0-9_-]+/[a-z0-9_-]+\Z")
+RE_PROFILE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.,-]{0,80}\Z")
+RE_TX = re.compile(r"^(-|[0-9]|[12][0-9]|30)\Z")
+RE_USES = re.compile(r"^uses=[a-z+-]+,[a-z+-]+,[a-z+-]+,[a-z+-]+\Z")
 # A LoRa board: its use and the power at the board, as lora= in profiles.txt
-RE_LORA = re.compile(r"^(village|flyway),([0-9]|1[0-9]|2[0-2])$")
-RE_COUNTRY = re.compile(r"^[A-Za-z]{2}$")
-RE_DEV = re.compile(r"^/dev/[A-Za-z0-9]+$")
+RE_LORA = re.compile(r"^(village|flyway),([0-9]|1[0-9]|2[0-2])\Z")
+RE_COUNTRY = re.compile(r"^[A-Za-z]{2}\Z")
+RE_DEV = re.compile(r"^/dev/[A-Za-z0-9]+\Z")
 
 
 def build_env(extra=None):
@@ -93,7 +93,7 @@ def api(args, stdin_text=None, timeout=60, extra=None):
         return False, "", "timeout", "build.sh took too long to answer"
     err = p.stderr.strip().splitlines()
     last = err[-1] if err else ""
-    m = re.match(r"^([a-z-]+): (.*)$", last)
+    m = re.match(r"^([a-z-]+): (.*)\Z", last)
     code, words = (m.group(1), m.group(2)) if m else ("error", last)
     return p.returncode == 0, p.stdout, code, words
 
@@ -441,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
         text = b.get("text")
         f = str(b.get("file") or "")
         if f:
-            if not re.match(r"^[A-Za-z0-9_.@-]+\.pub$", f):
+            if not re.match(r"^[A-Za-z0-9_.@-]+\.pub\Z", f):
                 return self._answer(False, "", "not-a-key", "not a .pub file")
             try:
                 text = (Path(os.environ.get("SPARROWS_SSH_DIR") or Path.home() / ".ssh") / f).read_text(errors="replace")
@@ -501,7 +501,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_approver_remove(self, b):
         key = str(b.get("key") or "")
-        if not re.match(r"^[0-9a-fA-F]{1,128}$", key):
+        if not re.match(r"^[0-9a-fA-F]{1,128}\Z", key):
             return self._answer(False, "", "not-a-key", "not a key")
         self._answer(*api(["remove-approver", key]))
 
@@ -630,7 +630,7 @@ class Handler(BaseHTTPRequestHandler):
     def post_sd_write(self, b):
         dev, img, mode, typed = (str(b.get(k) or "") for k in ("dev", "image", "mode", "typed"))
         if not RE_DEV.match(dev) or mode not in ("keep", "erase", "new") or not img.startswith("/") \
-                or not re.match(r"^[A-Za-z0-9]{1,32}$", typed):
+                or not re.match(r"^[A-Za-z0-9]{1,32}\Z", typed):
             return self._send(200, {"ok": False, "error": "args"})
         j = start_job("sd-write", ["api", "sd-write", img, dev, mode, typed])
         self._send(200, {"ok": j is not None, "job": j.id if j else None})
@@ -784,7 +784,7 @@ def main():
             sys.exit("--container is for the builder's container only. On Linux: ./build.sh")
         CONTAINER = True
         k = os.environ.get("SPARROWS_PAGE_KEY", "")
-        if re.match(r"^[A-Za-z0-9_-]{32,128}$", k):
+        if re.match(r"^[A-Za-z0-9_-]{32,128}\Z", k):
             KEY = k                                  # made by the launcher, which opens the page with it
         HOST_DIR = os.environ.get("SPARROWS_HOST_DIR", "")[:400]
         srv = ThreadingHTTPServer(("0.0.0.0", 8471), Handler)
