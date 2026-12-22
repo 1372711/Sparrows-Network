@@ -236,13 +236,15 @@ for_me() {
 
 # The newest layer for KIND this unit can reach: its own store, else each nest over HTTP. The nests are
 # the DNS servers their router advertisements give (a nest serves /layers/ on its village addresses).
-# Prints a file's path, in the folder W
+# Anyone on the open Wi-Fi can pass for a nest: what they offer is tried from the newest down, and the
+# first one that passes the whole check wins (before 2026-12-22, a false nest that claimed the highest
+# number was the only one asked, and no update passed). Prints a file's path, in the folder W
 find_layer() {
 	K=$1 W=$2
 	if [ -f "$STORE/$K.layer" ]; then echo "$STORE/$K.layer"; return 0; fi
 	NESTS=${SPARROWS_NESTS:-$(ubus call network.interface.lan status 2>/dev/null | jsonfilter -e '@["dns-server"][*]' 2>/dev/null)}
 	[ -n "$NESTS" ] || { echo "no store here, and no nest heard (no router advertisement)" >&2; return 1; }
-	BEST='' BESTN=''
+	: > "$W/offers"
 	for A in $NESTS; do
 		case "$A" in *[!0-9a-fA-F:.]*) continue ;; esac
 		case "$A" in *:*) U="http://[$A]" ;; *) U="http://$A" ;; esac
@@ -250,12 +252,27 @@ find_layer() {
 		L=$(awk -v k="$K" '$1 == k && (NF == 4 || NF == 5) { print $2, $3, $4 }' "$W/index" | sort | tail -n 1)
 		set -- $L
 		[ "$#" = 3 ] && number_ok "$1" && digits "$2" 8 && [ "$3" = "$K.layer" ] || continue
-		if [ -z "$BESTN" ] || newer "$1" "$BESTN"; then BEST="$U/layers/$3" BESTN=$1; fi
+		echo "$1 $U/layers/$3" >> "$W/offers"
 	done
-	[ -n "$BEST" ] || { echo "no nest offers a layer for $K" >&2; return 1; }
-	uclient-fetch -q -T 60 -O - "$BEST" 2>/dev/null | head -c $((MAX + 1)) > "$W/fetched.layer"
-	[ -s "$W/fetched.layer" ] || { echo "could not fetch $BEST" >&2; return 1; }
-	echo "$W/fetched.layer"
+	[ -s "$W/offers" ] || { echo "no nest offers a layer for $K" >&2; return 1; }
+	sort -r "$W/offers" > "$W/offers.new"
+	FIRST='' SIGNED=''
+	while read -r CLAIM U; do
+		rm -rf "$W/try"; mkdir "$W/try"
+		uclient-fetch -q -T 60 -O - "$U" 2>/dev/null < /dev/null | head -c $((MAX + 1)) > "$W/try/in"
+		[ -s "$W/try/in" ] || { echo "could not fetch $U" >&2; continue; }
+		if WHY=$(verify "$W/try/in" "$W/try"); then
+			WHY=$(read_manifest "$W/try"; for_me; [ "$NUMBER" = "$CLAIM" ] || echo "its number is $NUMBER, not $CLAIM")
+			mv -f "$W/try/in" "$W/fetched.layer"
+			[ -n "$WHY" ] || { echo "$W/fetched.layer"; return 0; }
+			SIGNED=1
+		else
+			[ -n "$SIGNED$FIRST" ] || { cp "$W/try/in" "$W/fetched.layer"; FIRST=1; }
+		fi
+		echo "$U: $WHY" >&2
+	done < "$W/offers.new"
+	[ -s "$W/fetched.layer" ] || return 1
+	echo "$W/fetched.layer"      # none fits: the caller's own check says why, on the last signed one if any
 }
 
 # The file named on the command line, - for stdin, or none (then find_layer). Into W/in.layer
