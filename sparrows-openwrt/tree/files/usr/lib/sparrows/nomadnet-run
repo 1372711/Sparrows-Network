@@ -24,7 +24,8 @@ fi
 # can choose the name alone, as written (decided 2026-12-20): "alone" on the second line of own/name
 # (sparrows-name sets both). Without brackets, nothing ties the node to a radio near the house
 NAME='' ALONE=''
-[ ! -s "$OWN/name" ] || NAME=$(head -n 1 "$OWN/name" | tr -d '\r|&\\()"' | cut -c1-48)
+[ ! -s "$OWN/name" ] || NAME=$(head -c 400 "$OWN/name" | head -n 1 | tr -d '\000-\037\177|&\\()"' |
+	/usr/bin/python3 -I -c 'import sys; print(sys.stdin.buffer.read().decode("utf-8", "ignore").strip()[:48])')
 NAME=$(printf '%s\n' "$NAME" | sed 's/^ *//; s/ *$//')
 if [ -z "$NAME" ]; then NAME=Sparrows-Network
 elif [ "$(sed -n 2p "$OWN/name" | tr -d '\r ')" = alone ]; then ALONE=1; fi
