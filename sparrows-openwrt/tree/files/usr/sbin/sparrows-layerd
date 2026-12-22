@@ -371,12 +371,18 @@ class Carrier:
                 d = zlib.decompressobj()
                 lists = umsgpack.unpackb(d.decompress(raw, 1024 * 1024))
                 # Each list's signatures first: a forged list costs no more than itself
-                ok = {}
+                # ...and each layer asked for is checked once, whatever the answer holds: a stranger's list of
+                # 100,000 times the same one, 2 KB on the air, meant 100,000 checks (tried 2026-12-22)
+                ok, seen = {}, set()
                 for item in lists if isinstance(lists, list) else []:
-                    if not (isinstance(item, list) and len(item) == 3 and item[0] in want
+                    if len(seen) == len(want):
+                        break
+                    if not (isinstance(item, list) and len(item) == 3 and isinstance(item[0], str)
+                            and item[0] in want and item[0] not in seen
                             and isinstance(item[1], bytes) and isinstance(item[2], bytes)):
                         continue
                     kind, man, sigs = item
+                    seen.add(kind)
                     head = b"sparrows-layer 1 %d %d 0\n" % (len(man), len(sigs))
                     rc, line = self.tool("signed", head + man + sigs)
                     if rc == 0 and line == "%s %s" % (kind, want[kind]):
