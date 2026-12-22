@@ -160,6 +160,22 @@ die() { echo "$*" >&2; exit 1; }
 # gives it instead: a second signer rebuilds a layer with the first one's number (./build.sh layer cosign)
 STAMP=${LAYER_NUMBER:-$(date -u +%Y%m%d%H%M%S)}
 [[ "$STAMP" =~ ^[0-9]{14}$ ]] || die "LAYER_NUMBER must be 14 digits (YYYYMMDDhhmmss)"
+# A laptop whose clock is far ahead would give a number that no later layer beats, and units set their
+# clock from it for good: before building, the clock is compared with the date OpenWrt's server gives. A
+# day off is refused. Offline: said, not refused (2026-12-22)
+clock_check() {
+	local THEIRS MINE OFF
+	THEIRS=$({ LC_ALL=C wget -S --spider -T 10 -t 1 https://downloads.openwrt.org/ 2>&1 || true; } | sed -n 's/^ *[Dd]ate: *//p' | tail -n 1)
+	[ -z "$THEIRS" ] || THEIRS=$(date -u -d "$THEIRS" +%s 2>/dev/null) || THEIRS=''
+	MINE=$(date -u -d "${STAMP:0:8} ${STAMP:8:2}:${STAMP:10:2}:${STAMP:12:2}" +%s 2>/dev/null) || die "The build's number $STAMP is not a date."
+	if [ -z "$THEIRS" ]; then
+		echo "This laptop's clock could not be compared (no network?). The build's date: ${STAMP:0:4}-${STAMP:4:2}-${STAMP:6:2} (UTC). Wrong? Stop here."
+		return 0
+	fi
+	OFF=$((MINE - THEIRS))
+	[ "$OFF" -le 86400 ] || die "The build's date (${STAMP:0:4}-${STAMP:4:2}-${STAMP:6:2} UTC) is more than a day ahead of the real one: set this laptop's clock first. Units would refuse every later layer."
+	[ "$OFF" -ge -86400 ] || [ -n "${LAYER_NUMBER:-}" ] || die "This laptop's clock is more than a day late (${STAMP:0:4}-${STAMP:4:2}-${STAMP:6:2} UTC): set it first. Units would refuse the layers as older than theirs."
+}
 
 # sudo, for the SD card. The builder page gives sudo a helper (SUDO_ASKPASS) that asks for the password
 # in the page; in a terminal, sudo asks there as usual
@@ -2045,6 +2061,7 @@ layer_build() {
 		*-dirty) echo "Files are changed and not committed: a second signer can't rebuild this layer. Commit first." ;;
 		unversioned) die "Not a git checkout: a layer needs a version a second signer can rebuild." ;;
 	esac
+	clock_check
 	OUTD="$LAYERS/$STAMP"
 	echo "Layers of build $STAMP, version $VERSION, country $COUNTRY:"
 	layers_into "$OUTD" "$CHOSEN"
@@ -2732,6 +2749,7 @@ done
 [ -z "$MISSING" ] || die "Missing on this machine:$MISSING. On Debian or Ubuntu:
   sudo apt install build-essential file libncurses-dev zlib1g-dev gawk git gettext libssl-dev xsltproc rsync wget unzip python3 xz-utils zstd gpgv
 (other distributions: the Image Builder's page on openwrt.org)"
+clock_check
 mkdir -p "$BUILD" "$OUT"
 case "$BUILD" in *[[:space:]]*) die "The build folder $BUILD has a space in its path, which the Image Builder can't handle. Set SPARROWS_BUILD=<a folder without spaces>" ;; esac
 [ "$BUILD" = "$HERE/build" ] || echo "This folder's path has a space: the Image Builder works in $BUILD (images still go to $OUT)."
