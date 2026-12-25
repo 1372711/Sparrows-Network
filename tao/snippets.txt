@@ -332,9 +332,7 @@ grep -r -l -E '^-----BEGIN ([A-Z]+ )*PRIVATE KEY' kit/ && echo "STOP: a private 
 cd kit && sha256sum -c SHA256SUMS
 ### lora-flyway
 # Not yet tested. ---- On the admin laptop, while it has Internet: flash each board once ----
-python3 -m venv ~/rns && ~/rns/bin/pip install rns
-~/rns/bin/rnodeconf --autoinstall            # pick the board (e.g. LilyGO T3S3, SX1262) and 868 MHz
-~/rns/bin/rnodeconf /dev/ttyACM0 --info      # firmware version, board, frequency range
+./build.sh lora                              # see "Prepare a LoRa board"
 
 # ---- Both nests: built with lora=flyway and the SAME secrets/lora.key (see "LoRa in the images") ----
 #   nest+feeder bcm27xx/bcm2711 rpi-4   17   -   ui  lora=flyway,14    # power: the build says the
@@ -704,10 +702,8 @@ dd if=/dev/zero of=/dev/mmcblk0p3 bs=1M count=32   # leave it empty again for ./
 #   sudo apt install f3 && sudo f3probe --destructive --time-ops /dev/sdX
 ### lora-village
 # Not yet tested. ---- On the admin laptop, while it has Internet: flash each board once ----
-python3 -m venv ~/rns && ~/rns/bin/pip install rns
-~/rns/bin/rnodeconf --autoinstall            # pick the board (e.g. Heltec LoRa32 V3) and 868 MHz
-~/rns/bin/rnodeconf /dev/ttyACM0 --info      # firmware version, board, frequency range
-~/rns/bin/rnodeconf /dev/ttyACM0 -b          # Bluetooth on (pocket radios used with a phone)
+./build.sh lora                              # see "Prepare a LoRa board"
+./build.sh lora tool /dev/ttyACM0 -b         # Bluetooth on (pocket radios used with a phone)
 # Leave it in normal (host-controlled) mode: the app or the nest sets the channel at each start
 
 # ---- In Sideband, on each phone (Hardware -> RNode). The same values everywhere (lora.txt, EU) ----
@@ -722,6 +718,19 @@ rns status                        # "Sparrows LoRa" Up, its airtime and channel 
 # Undo on the nest: its line without lora=, then a new image (for a while: unplug the board,
 #   then /etc/init.d/rnsd restart)
 # Undo on a phone: turn off "Connect via RNode" in Sideband
+### lora-board
+# Not yet tested on a real board. On a Linux laptop with Internet. Antenna on, then the USB cable
+./build.sh                             # the builder page: step 5
+./build.sh lora                        # or in the terminal: finds the board, asks its model and band
+
+# "may not use USB ports": once, then log out and in
+sudo usermod -aG dialout $USER
+
+# To verify: firmware version, board, frequency range
+./build.sh lora tool /dev/ttyUSB0 --info       # the port the page or  ./build.sh lora  showed
+# Bluetooth on, for a radio used with a phone (its pairing: Sideband's hardware page). Off: -B
+./build.sh lora tool /dev/ttyUSB0 -b
+
 ### lora-image
 # Not yet tested on a unit. ---- On the admin laptop: the unit's line in profiles.txt, with lora= ----
 #   nest+feeder bcm27xx/bcm2711 rpi-4   17   -   ui  lora=village       # the pocket radios' channel
@@ -802,7 +811,7 @@ cat keys/approvers.txt               # the approvers: one key per line, then # a
 ls ~/.sparrows-approver/             # identity (this laptop's approver key: back it up offline), identity.pub
 
 # Undo: "Close the builder" in the page, or Ctrl+C in its terminal. Nothing stays running,
-# nothing is installed: the page is three files in builder/. A key it made, before any image carries it:
+# nothing is installed: the page is the files in builder/. A key it made, before any image carries it:
 #   rm ~/.ssh/<name> ~/.ssh/<name>.pub keys/admin-<n>.pub   (the page said which; keys/*.pub hold the copies)
 ### builder-container
 # Windows: in the sparrows-openwrt folder, double-click build-windows.cmd

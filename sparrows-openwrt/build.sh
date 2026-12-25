@@ -27,6 +27,9 @@
 #        ./build.sh sd [image]   -> write a Raspberry Pi image (.img.gz) to an SD card: asks which
 #                                   reader, shows what is on it, and asks you to type its name first.
 #                                   A card with a locked /home: rewrite the system only, /home kept
+#        ./build.sh lora         -> put the RNode firmware on a LoRa board plugged into this laptop: finds
+#                                   the board, asks its model and band when it can't know them
+#                                   ./build.sh lora tool <...>: rnodeconf itself, for its other commands
 #        ./build.sh home <unit>  -> set up the locked /home of a Pi unit (a nest, a tree), over SSH:
 #                                   makes its passphrase, shows it once, keeps it in secrets/home/
 #        ./build.sh unlock <unit> -> open a unit's /home with its passphrase from secrets/home/
@@ -1183,7 +1186,7 @@ clean_outdated() {
 	local KEEPW='' KEEPF='' D P
 	if [ -f "$HERE/tree/role.conf" ]; then
 		# shellcheck source=/dev/null
-		KEEPW=$( WHEELS=''; . "$HERE/tree/role.conf"; printf '%s\n' "$WHEELS" | awk 'NF == 2 { n = split($2, a, "/"); print a[n] }' )
+		KEEPW=$( WHEELS='' LORA_TOOLS=''; . "$HERE/tree/role.conf"; . "$HERE/builder/lora-tools.conf"; printf '%s\n' "$WHEELS" "$LORA_TOOLS" | awk 'NF == 2 { n = split($2, a, "/"); print a[n] }' )
 	fi
 	for D in "$HERE"/devices/*/device.conf; do
 		[ -f "$D" ] || continue
@@ -1268,6 +1271,9 @@ for n in ls(os.path.join(build, "kit")):
 for n in ls(os.path.join(build, "wheels")):
     if n not in keepw:
         remove(os.path.join(build, "wheels", n), "no longer in tree/role.conf")
+for n in ls(os.path.join(build, "lora")):
+    if n not in keepw and n != "tools":
+        remove(os.path.join(build, "lora", n), "no longer in builder/lora-tools.conf")
 for prof in ls(os.path.join(build, "firmware")):
     pd = os.path.join(build, "firmware", prof)
     for n in ls(pd):
@@ -2203,6 +2209,42 @@ find_cli() {
 
 # For the builder page: short answers, one record per line, fields split by tabs. Not for a person to
 # read. Each check is the one the terminal makes; a refusal is "code: words" on stderr, and exit 1
+# The firmware of a LoRa board (builder/lora-board). Its tools are pinned (builder/lora-tools.conf, and
+# Reticulum's wheel in tree/role.conf), fetched once and unpacked in build/lora/tools, again when a pin changes
+lora_here() {
+	[ "${SPARROWS_CONTAINER:-}" != 1 ] || die "container: the builder's container can't reach a USB port"
+	[ "$(uname -s)" = Linux ] || die "container: needs a computer with Linux"
+}
+
+lora_board() {
+	local D="$BUILD/lora" T="$BUILD/lora/tools" LIST SUM URL W
+	lora_here
+	python3 -I -c 'import cryptography' 2>/dev/null || die "no-crypto: python3-cryptography is missing: sudo apt install python3-cryptography"
+	# shellcheck source=/dev/null
+	LIST=$( WHEELS='' LORA_TOOLS=''; . "$HERE/tree/role.conf"; . "$HERE/builder/lora-tools.conf"
+		printf '%s\n' "$WHEELS" | awk 'NF == 2 && $2 ~ /\/rns-[0-9]/'; printf '%s\n' "$LORA_TOOLS" | awk 'NF == 2' )
+	if [ "$(cat "$T/.pins" 2>/dev/null)" != "$LIST" ]; then
+		rm -rf "$T" "$T.part"
+		mkdir -p "$T.part/bin" "$BUILD/wheels"
+		while read -r SUM URL; do
+			W="$D/${URL##*/}"
+			case "${URL##*/}" in rns-*) W="$BUILD/wheels/${URL##*/}" ;; esac
+			fetch "$URL" "$W" "$SUM" || die "no-net: ${URL##*/} could not be fetched"
+			case "$W" in
+				*.whl) python3 -I -m zipfile -e "$W" "$T.part/" ;;
+				*)     tar -xzf "$W" -C "$T.part" --strip-components=1 --no-same-owner --wildcards '*/nordicsemi/*' ;;
+			esac
+		done <<<"$LIST"
+		# The name rnodeconf calls to write on an nRF52 board
+		printf '%s\n' '#!/bin/sh' 'exec python3 -c "import sys; sys.argv[0] = \"adafruit-nrfutil\"; from nordicsemi.__main__ import cli; cli()" "$@"' \
+			> "$T.part/bin/adafruit-nrfutil"
+		chmod 755 "$T.part/bin/adafruit-nrfutil"
+		printf '%s\n' "$LIST" > "$T.part/.pins"
+		mv "$T.part" "$T"
+	fi
+	SPARROWS_LORA_TOOLS="$T" python3 -I "$HERE/builder/lora-board" "$@"
+}
+
 api() {
 	local CMD=${1:-} LIST C
 	[ "$#" -eq 0 ] || shift
@@ -2232,6 +2274,10 @@ api() {
 		sd-disks)      sd_disks ;;
 		sd-look)       api_sd_look "$@" ;;
 		sd-write)      api_sd_write "$@" ;;
+		lora-boards)   python3 -I "$HERE/builder/lora-board" boards ;;
+		lora-ports)    lora_here; python3 -I "$HERE/builder/lora-board" list ;;
+		lora-look)     lora_board look "$@" ;;
+		lora-flash)    lora_board flash "$@" ;;
 		*)             die "api: unknown request '$CMD'" ;;
 	esac
 }
@@ -2640,7 +2686,7 @@ ARG="${1:-}"
 MENU=0
 CHOSEN=''
 USAGE="Usage: ./build.sh [page|menu|all|uses] | ./build.sh <numbers and roles> | ./build.sh sd [image.img.gz]
-  | ./build.sh find <words> | ./build.sh add <line> | ./build.sh home|unlock|approvers <unit address>
+  | ./build.sh lora | ./build.sh find <words> | ./build.sh add <line> | ./build.sh home|unlock|approvers <unit address>
   | ./build.sh layer [numbers and roles] | ./build.sh layer key|send|drop|cosign|show ...
   | ./build.sh clean [show]"
 # No word, in a terminal: the builder page on a desktop, the menu elsewhere (SSH, a console)
@@ -2661,6 +2707,11 @@ case "$ARG" in
 	add)   shift; add_line "$@"; exit 0 ;;
 	api)   shift; api "$@"; exit 0 ;;
 	sd)    write_sd "${2:-}"; exit 0 ;;
+	lora)  shift
+	       if [ "${1:-}" = tool ]; then lora_board "$@"
+	       elif [ "$#" -eq 0 ]; then { [ -t 0 ] && [ -t 1 ]; } || die "./build.sh lora needs a terminal."; lora_board ask
+	       else die "Usage: ./build.sh lora | ./build.sh lora tool <rnodeconf's arguments>"; fi
+	       exit 0 ;;
 	home)  home_setup "${2:-}"; exit 0 ;;
 	unlock) home_unlock "${2:-}"; exit 0 ;;
 	approvers) home_approvers "${2:-}"; exit 0 ;;

@@ -144,6 +144,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
     <li><a href="#s2">2 · <span data-t="s2"></span></a></li>
     <li><a href="#s3">3 · <span data-t="s3"></span></a></li>
     <li><a href="#s4">4 · <span data-t="s4"></span></a></li>
+    <li><a href="#s5">5 · <span data-t="s5"></span></a></li>
   </ul>
   <div class="note danger" id="nokey" hidden><p data-th="nokey"></p></div>
   <div class="note danger" id="lost" hidden><p data-th="lost"></p></div>
@@ -361,6 +362,25 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
     <div id="job-sd"></div>
   </div>
 
+  <!-- ================================================================ 5. LoRa board -->
+  <h2 id="s5"><span class="num">5</span><span data-t="s5"></span></h2>
+  <p data-th="s5-intro"></p>
+  <div class="card" id="lora-c" hidden>
+    <p data-t="lora-c"></p>
+    <ol><li data-th="lora-c1"></li><li data-th="lora-c2"></li></ol>
+  </div>
+  <div class="card" id="lora-writer">
+    <p class="note danger" data-th="lora-antenna"></p>
+    <div class="field">
+      <span data-t="lora-plug"></span>
+      <div class="actions"><button class="btn" type="button" id="lora-find" data-t="lora-find"></button></div>
+    </div>
+    <div id="lora-ports"></div>
+    <div class="actions"><button class="btn" type="button" id="lora-look" data-t="lora-look" disabled></button></div>
+    <div id="lora-result"></div>
+    <div id="job-lora-b"></div>
+  </div>
+
   <footer>
     <div class="actions"><button class="btn" type="button" id="quit" data-t="quit"></button></div>
     <p data-th="foot"></p>
@@ -384,15 +404,16 @@ var T = {
   handbook: ["Handbook", "Manuel", "Manual"],
   eyebrow: ["Sparrows-Network · on this computer only", "Sparrows-Network · sur cet ordinateur seulement", "Sparrows-Network · solo en este ordenador"],
   title: ["Build the station images", "Construire les images des stations", "Construir las imágenes de las estaciones"],
-  lead: ["An <strong>image</strong> is the software you put on a station: an access point on a roof, a radio on a mast, a Raspberry Pi. This page makes the images of your village on this computer, in four steps. Nothing leaves this computer, except downloads from OpenWrt.",
-         "Une <strong>image</strong>, c'est le logiciel qu'on met sur une station : un point d'accès sur un toit, une radio sur un mât, un Raspberry Pi. Cette page fabrique les images de votre village sur cet ordinateur, en quatre étapes. Rien ne quitte cet ordinateur, sauf les téléchargements depuis OpenWrt.",
-         "Una <strong>imagen</strong> es el software que se pone en una estación: un punto de acceso en un tejado, una radio en un mástil, una Raspberry Pi. Esta página hace las imágenes de su pueblo en este ordenador, en cuatro pasos. Nada sale de este ordenador, salvo las descargas desde OpenWrt."],
+  lead: ["An <strong>image</strong> is the software you put on a station: an access point on a roof, a radio on a mast, a Raspberry Pi. This page makes the images of your village on this computer, in four steps, and a fifth for those who add LoRa. Nothing leaves this computer, except the downloads.",
+         "Une <strong>image</strong>, c'est le logiciel qu'on met sur une station : un point d'accès sur un toit, une radio sur un mât, un Raspberry Pi. Cette page fabrique les images de votre village sur cet ordinateur, en quatre étapes, et une cinquième pour ceux qui ajoutent LoRa. Rien ne quitte cet ordinateur, sauf les téléchargements.",
+         "Una <strong>imagen</strong> es el software que se pone en una estación: un punto de acceso en un tejado, una radio en un mástil, una Raspberry Pi. Esta página hace las imágenes de su pueblo en este ordenador, en cuatro pasos, y un quinto para quien añade LoRa. Nada sale de este ordenador, salvo las descargas."],
   howlong: ["Step 1 is done once. The first build downloads OpenWrt's tools, a few hundred MB, so it needs the Internet (not the Sparrows Wi-Fi) and takes a while; the next ones are quicker. Every word used here is in the <a href=\"/tao#glossary\" target=\"_blank\" rel=\"noopener\">handbook's glossary</a>.",
             "L'étape 1 se fait une seule fois. Le premier build télécharge les outils d'OpenWrt, quelques centaines de Mo : il faut Internet (pas le Wi-Fi Sparrows) et un peu de patience ; les suivants vont plus vite. Chaque mot utilisé ici est dans le <a href=\"/tao#glossary\" target=\"_blank\" rel=\"noopener\">lexique du manuel</a>.",
             "El paso 1 se hace una sola vez. La primera construcción descarga las herramientas de OpenWrt, unos cientos de MB: hace falta Internet (no el Wi-Fi Sparrows) y un poco de paciencia; las siguientes van más rápido. Cada palabra usada aquí está en el <a href=\"/tao#glossary\" target=\"_blank\" rel=\"noopener\">glosario del manual</a>."],
   s1: ["Get ready", "Se préparer", "Prepararse"],
   s2: ["Choose the stations", "Choisir les stations", "Elegir las estaciones"],
   s3: ["Build", "Construire", "Construir"],
+  "s5": ["Prepare a LoRa board", "Préparer une carte LoRa", "Preparar una placa LoRa"],
   s4: ["Write an SD card", "Écrire une carte SD", "Escribir una tarjeta SD"],
   nokey: ["This page was opened without its key. Open the address printed in the window where the builder started (<code>./build.sh</code>, or the launcher you double-clicked): it ends with <code>#</code> and a key.",
           "Cette page a été ouverte sans sa clé. Ouvrez l'adresse affichée dans la fenêtre où l'atelier a démarré (<code>./build.sh</code>, ou le lanceur sur lequel vous avez double-cliqué) : elle finit par <code>#</code> et une clé.",
@@ -774,6 +795,58 @@ var T = {
   ok: ["OK", "OK", "OK"],
   cancel: ["Cancel", "Annuler", "Cancelar"],
 
+  // 5. LoRa board
+  "s5-intro": ["Only for LoRa, the long-range radio of step 2. A LoRa board comes with its maker's firmware: this step puts <strong>RNode</strong> on it, the one Reticulum speaks to. Then the board plugs into a nest, a tree, or serves a phone. It needs the Internet.", "Seulement pour LoRa, la radio longue portée de l'étape 2. Une carte LoRa arrive avec le firmware de son fabricant : cette étape y met <strong>RNode</strong>, celui avec lequel Reticulum parle. Ensuite la carte se branche sur un nid, un arbre, ou sert à un téléphone. Il faut Internet.", "Solo para LoRa, la radio de largo alcance del paso 2. Una placa LoRa llega con el firmware de su fabricante: este paso le pone <strong>RNode</strong>, con el que habla Reticulum. Después la placa se conecta a un nido, a un árbol, o sirve a un teléfono. Hace falta Internet."],
+  "lora-c": ["The builder runs in a container here, which can't reach a USB port. Reticulum's own installer does the same on Windows and macOS, by questions:", "Ici l'atelier tourne dans un conteneur, qui n'atteint pas les ports USB. L'installateur de Reticulum fait la même chose sous Windows et macOS, par questions :", "Aquí el taller funciona en un contenedor, que no llega a los puertos USB. El instalador de Reticulum hace lo mismo en Windows y macOS, con preguntas:"],
+  "lora-c1": ["Install Python from <code>python.org</code>, then in a terminal: <code>pip install rns</code>", "Installez Python depuis <code>python.org</code>, puis dans un terminal : <code>pip install rns</code>", "Instale Python desde <code>python.org</code>, y luego en un terminal: <code>pip install rns</code>"],
+  "lora-c2": ["Screw the antenna on, plug the board in, then: <code>rnodeconf --autoinstall</code>", "Vissez l'antenne, branchez la carte, puis : <code>rnodeconf --autoinstall</code>", "Enrosque la antena, conecte la placa, y luego: <code>rnodeconf --autoinstall</code>"],
+  "lora-antenna": ["<strong>Antenna first, power after.</strong> A LoRa radio that sends without its antenna can be damaged.", "<strong>L'antenne d'abord, le courant après.</strong> Une radio LoRa qui émet sans antenne peut s'abîmer.", "<strong>Primero la antena, después la corriente.</strong> Una radio LoRa que emite sin antena puede dañarse."],
+  "lora-plug": ["Plug the board into this computer with a USB cable, then:", "Branchez la carte sur cet ordinateur avec un câble USB, puis :", "Conecte la placa a este ordenador con un cable USB, y luego:"],
+  "lora-find": ["Find the board", "Trouver la carte", "Buscar la placa"],
+  "lora-noport": ["No board found. Many USB cables only charge: try another one. Then unplug the board and plug it in again.", "Aucune carte trouvée. Beaucoup de câbles USB ne font que charger : essayez-en un autre. Puis débranchez et rebranchez la carte.", "No se encontró ninguna placa. Muchos cables USB solo cargan: pruebe otro. Luego desenchufe la placa y vuelva a enchufarla."],
+  "lora-pick": ["Which one is the LoRa board? If unsure, unplug it and look again: the one that goes is yours.", "Laquelle est la carte LoRa ? En cas de doute, débranchez-la et cherchez à nouveau : celle qui disparaît est la vôtre.", "¿Cuál es la placa LoRa? En caso de duda, desenchúfela y busque otra vez: la que desaparece es la suya."],
+  "lora-group": ["Your account may not use USB ports yet. In a terminal, paste this line, then log out and in again:", "Votre compte n'a pas encore accès aux ports USB. Dans un terminal, collez cette ligne, puis fermez votre session et rouvrez-la :", "Su cuenta aún no puede usar los puertos USB. En un terminal, pegue esta línea, y luego cierre la sesión y ábrala otra vez:"],
+  "lora-look": ["Which board is it?", "Quelle carte est-ce ?", "¿Qué placa es?"],
+  "lora-sure": ["It says what it is: {b}.", "Elle dit ce qu'elle est : {b}.", "Dice lo que es: {b}."],
+  "lora-likely": ["Most likely: {b}. Compare with the name printed on the board.", "Sans doute : {b}. Comparez avec le nom écrit sur la carte.", "Lo más probable: {b}. Compárelo con el nombre escrito en la placa."],
+  "lora-several": ["Several boards have this same chip: {b}. The name printed on the board tells which.", "Plusieurs cartes ont cette même puce : {b}. Le nom écrit sur la carte dit laquelle.", "Varias placas llevan este mismo chip: {b}. El nombre escrito en la placa dice cuál."],
+  "lora-unknown": ["The board didn't say what it is. Choose it by the name printed on it. If writing fails, hold its BOOT (or PRG) button while you plug it in, then look again.", "La carte n'a pas dit ce qu'elle est. Choisissez-la d'après le nom écrit dessus. Si l'écriture échoue, tenez son bouton BOOT (ou PRG) en la branchant, puis cherchez à nouveau.", "La placa no dijo lo que es. Elíjala por el nombre escrito en ella. Si la escritura falla, mantenga su botón BOOT (o PRG) al enchufarla, y busque otra vez."],
+  "lora-nochip": ["RNode has no firmware for this chip ({c}): this board can't be used.", "RNode n'a pas de firmware pour cette puce ({c}) : cette carte ne peut pas servir.", "RNode no tiene firmware para este chip ({c}): esta placa no puede servir."],
+  "lora-runs": ["It already runs RNode {v}: {b}.", "Elle a déjà RNode {v} : {b}.", "Ya tiene RNode {v}: {b}."],
+  "lora-update": ["Update its firmware", "Mettre à jour son firmware", "Actualizar su firmware"],
+  "lora-update-what": ["it keeps its model and band", "elle garde son modèle et sa bande", "conserva su modelo y su banda"],
+  "lora-again": ["Install again, as another model or band", "Réinstaller, comme un autre modèle ou une autre bande", "Instalar de nuevo, como otro modelo u otra banda"],
+  "lora-again-what": ["only if what it says is wrong", "seulement si ce qu'elle dit est faux", "solo si lo que dice es falso"],
+  "lora-board": ["The board (its name is printed on it)", "La carte (son nom est écrit dessus)", "La placa (su nombre está escrito en ella)"],
+  "lora-found": ["found", "trouvées", "encontradas"],
+  "lora-others": ["all the others", "toutes les autres", "todas las demás"],
+  "lora-band": ["Its band. A board can't say it: it is printed on it, on its bag or on the order. In Europe: 868", "Sa bande. Une carte ne peut pas la dire : elle est écrite dessus, sur son sachet ou sur la commande. En Europe : 868", "Su banda. Una placa no puede decirla: está escrita en ella, en su bolsa o en el pedido. En Europa: 868"],
+  "lora-choose": ["choose…", "choisir…", "elegir…"],
+  "lora-battery": ["The maker's design of this board can overcharge a battery (Reticulum's own warning): use it on USB power only, without a battery.", "Le circuit de cette carte peut trop charger une batterie (avertissement de Reticulum) : alimentez-la seulement par USB, sans batterie.", "El circuito de esta placa puede sobrecargar una batería (aviso de Reticulum): aliméntela solo por USB, sin batería."],
+  "lora-ant-ok": ["The antenna is on the board, and it is made for this band", "L'antenne est sur la carte, et elle est faite pour cette bande", "La antena está en la placa, y está hecha para esta banda"],
+  "lora-go": ["Write RNode on the board", "Écrire RNode sur la carte", "Escribir RNode en la placa"],
+  "lora-go-up": ["Update the board", "Mettre la carte à jour", "Actualizar la placa"],
+  "lora-ok": ["Ready: {b}, RNode {v}. The board answered after writing.", "Prête : {b}, RNode {v}. La carte a répondu après l'écriture.", "Lista: {b}, RNode {v}. La placa respondió tras la escritura."],
+  "lora-next": ["For a nest or a tree: choose LoRa on its line (step 2), build its image, then plug the board into its USB port. For a phone: the handbook, “LoRa”.", "Pour un nid ou un arbre : choisissez LoRa sur sa ligne (étape 2), construisez son image, puis branchez la carte sur son port USB. Pour un téléphone : le manuel, « LoRa ».", "Para un nido o un árbol: elija LoRa en su línea (paso 2), construya su imagen, y conecte la placa a su puerto USB. Para un teléfono: el manual, «LoRa»."],
+  "job-lora-look": ["Looking at the board", "Examen de la carte", "Mirando la placa"],
+  "job-lora-flash": ["Writing the board", "Écriture de la carte", "Escribiendo la placa"],
+  "stop-lora": ["Stop writing? The board won't work until it is written again.", "Arrêter l'écriture ? La carte ne marchera plus jusqu'à une nouvelle écriture.", "¿Detener la escritura? La placa no funcionará hasta escribirla de nuevo."],
+  "ph-lora-ask": ["Asking the board who it is", "On demande à la carte qui elle est", "Preguntando a la placa quién es"],
+  "ph-lora-fw": ["Getting the firmware", "Récupération du firmware", "Obteniendo el firmware"],
+  "ph-lora-write": ["Writing the firmware. Don't unplug the board", "Écriture du firmware. Ne débranchez pas la carte", "Escribiendo el firmware. No desenchufe la placa"],
+  "ph-lora-id": ["Writing the board's model and band on it", "Écriture du modèle et de la bande sur la carte", "Escribiendo el modelo y la banda en la placa"],
+  "lora-e-flash": ["The board refused the firmware, twice. Hold its BOOT (or PRG) button while you plug it in, or try another USB cable, then start again.", "La carte a refusé le firmware, deux fois. Tenez son bouton BOOT (ou PRG) en la branchant, ou essayez un autre câble USB, puis recommencez.", "La placa rechazó el firmware, dos veces. Mantenga su botón BOOT (o PRG) al enchufarla, o pruebe otro cable USB, y empiece de nuevo."],
+  "lora-e-already": ["It already runs RNode. Look at it again, then update it or install again.", "Elle a déjà RNode. Examinez-la à nouveau, puis mettez-la à jour ou réinstallez.", "Ya tiene RNode. Mírela otra vez, y actualícela o instale de nuevo."],
+  "lora-e-no-avrdude": ["This board needs one more tool: sudo apt install avrdude", "Cette carte demande un outil de plus : sudo apt install avrdude", "Esta placa necesita una herramienta más: sudo apt install avrdude"],
+  "lora-e-busy": ["The port is taken by another program (a serial monitor?), or gone. Close it, then start again.", "Le port est pris par un autre programme (un moniteur série ?), ou a disparu. Fermez-le, puis recommencez.", "El puerto está ocupado por otro programa (¿un monitor serie?), o desapareció. Ciérrelo, y empiece de nuevo."],
+  "lora-e-gone": ["The board is no longer there: plug it in again and find it again.", "La carte n'est plus là : rebranchez-la et cherchez-la à nouveau.", "La placa ya no está: enchúfela y búsquela otra vez."],
+  "lora-e-mute": ["The board doesn't answer as an RNode. Unplug it, plug it in again and look at it again: if it doesn't say RNode, the model chosen was not the right one.", "La carte ne répond pas comme un RNode. Débranchez-la, rebranchez-la et examinez-la à nouveau : si elle ne dit pas RNode, le modèle choisi n'était pas le bon.", "La placa no responde como un RNode. Desenchúfela, enchúfela y mírela otra vez: si no dice RNode, el modelo elegido no era el correcto."],
+  "lora-e-other": ["The board says something else than what was chosen: look at it again.", "La carte dit autre chose que ce qui était choisi : examinez-la à nouveau.", "La placa dice otra cosa que lo elegido: mírela otra vez."],
+  "lora-e-corrupt": ["The firmware downloaded doesn't match its checksum: nothing was written. Try again later.", "Le firmware téléchargé ne correspond pas à sa somme de contrôle : rien n'a été écrit. Réessayez plus tard.", "El firmware descargado no coincide con su suma de control: no se escribió nada. Inténtelo más tarde."],
+  "lora-e-changed": ["Reticulum's installer asked something this page doesn't know: stopped, to be safe. Tell the project.", "L'installateur de Reticulum a demandé quelque chose que cette page ne connaît pas : arrêté, par prudence. Prévenez le projet.", "El instalador de Reticulum preguntó algo que esta página no conoce: detenido, por prudencia. Avise al proyecto."],
+  "lora-e-silent": ["The installer stopped answering. Unplug the board, plug it in again, then start again.", "L'installateur ne répond plus. Débranchez la carte, rebranchez-la, puis recommencez.", "El instalador dejó de responder. Desenchufe la placa, enchúfela, y empiece de nuevo."],
+  "hint-crypto": ["One tool is missing on this computer: sudo apt install python3-cryptography", "Un outil manque sur cet ordinateur : sudo apt install python3-cryptography", "Falta una herramienta en este ordenador: sudo apt install python3-cryptography"],
+
   // End
   quit: ["Close the builder", "Fermer l'atelier", "Cerrar el taller"],
   "quit-busy": ["Something is running: stop it first, or wait.", "Quelque chose tourne : arrêtez-le d'abord, ou attendez.", "Hay algo en marcha: deténgalo antes, o espere."],
@@ -928,6 +1001,7 @@ function render(){
   renderSummary();
   renderImages();
   renderSD();
+  renderLora();
 }
 
 function chosen(){ return (S ? S.lines : []).filter(function(l){ return l.ok && sel[l.n]; }); }
@@ -1581,6 +1655,99 @@ function renderSD(){
   res.appendChild(el("div", { "class": "field" }, [el("span", { text: tf("sd-type", { d: name }) }), el("div", { "class": "actions" }, [typed, go])]));
 }
 
+// ------------------------------------------------------------------ step 5: LoRa board
+var lora = { ports: [], boards: [], searched: false, dev: null, look: null, how: null, board: "", band: "", ant: false, job: null };
+$("lora-find").addEventListener("click", function(){
+  lora.dev = null; lora.look = null; lora.ant = false;
+  call("/api/lora-ports", {}).then(function(r){
+    if (!r.ok) { alert(refusal(r)); return; }
+    lora.ports = r.ports; lora.boards = r.boards; lora.searched = true;
+    if (r.ports.length === 1) lora.dev = r.ports[0].dev;
+    renderLora();
+  });
+});
+$("lora-look").addEventListener("click", function(){
+  if (!lora.dev) return;
+  lora.look = null;
+  renderLora();
+  call("/api/lora-look", { dev: lora.dev }).then(function(r){ if (r.ok) { lora.job = r.job; follow(); } else alert(refusal(r)); });
+});
+function loraB(id){ return lora.boards.filter(function(b){ return b.id === id; })[0]; }
+function radio(name, value, on, title, what, change){
+  var input = el("input", { type: "radio", name: name, value: value });
+  input.checked = on;
+  input.addEventListener("change", change);
+  return el("label", { "class": "radio" }, [input, el("span", {}, [el("strong", { text: title }), el("span", { "class": "what", text: what })])]);
+}
+function renderLora(){
+  var c = !!(S && S.container), busyNow = !!(JOB && JOB.running);
+  $("lora-c").hidden = !c;
+  $("lora-writer").hidden = c;
+  if (c) return;
+  var box = clear($("lora-ports")), grp = "";
+  if (lora.searched) {
+    box.appendChild(el("p", { "class": lora.ports.length ? "" : "note", text: t(lora.ports.length ? "lora-pick" : "lora-noport") }));
+    lora.ports.forEach(function(p){
+      if (lora.dev === p.dev) grp = p.group;
+      box.appendChild(radio("lora-dev", p.dev, lora.dev === p.dev, p.dev, p.name + " (" + p.id + ")", function(){ lora.dev = p.dev; lora.look = null; renderLora(); }));
+    });
+    if (grp) box.appendChild(el("div", { "class": "note" }, [el("p", { text: t("lora-group") }), el("p", {}, [el("code", { text: "sudo usermod -aG " + grp + " $USER" })])]));
+  }
+  $("lora-look").disabled = !lora.dev || !!grp || busyNow;
+
+  var res = clear($("lora-result")), k = lora.look;
+  if (!k || !lora.dev || busyNow) return;
+  if (k.how === "none") { res.appendChild(el("p", { "class": "note danger", text: tf("lora-nochip", { c: k.chip }) })); return; }
+  if (k.rnode && k.rnode.name) {
+    res.appendChild(el("p", { "class": "note", text: tf("lora-runs", { v: k.rnode.version, b: k.rnode.name }) }));
+    if (!lora.how) lora.how = "update";
+    [["update", "lora-update", "lora-update-what"], ["again", "lora-again", "lora-again-what"]].forEach(function(x){
+      res.appendChild(radio("lora-how", x[0], lora.how === x[0], t(x[1]), t(x[2]), function(){ lora.how = x[0]; renderLora(); }));
+    });
+  } else {
+    lora.how = "install";
+    var known = ["sure", "likely", "several"].indexOf(k.how) >= 0;
+    res.appendChild(el("p", { "class": "note", text: tf("lora-" + (known ? k.how : "unknown"),
+      { b: k.boards.map(function(i){ return (loraB(i) || {}).name || i; }).join(", ") }) }));
+  }
+  if (lora.how !== "update") {
+    // The board: those it can be first. Chosen already only when there is one
+    if (!lora.board && k.boards.length === 1) lora.board = k.boards[0];
+    var sb = el("select", { id: "lora-board" }, [el("option", { value: "", text: t("lora-choose") })]);
+    var first = el("optgroup", { label: t("lora-found") }), rest = el("optgroup", { label: t("lora-others") });
+    k.boards.map(loraB).concat(lora.boards.filter(function(b){ return k.boards.indexOf(b.id) < 0; })).forEach(function(b){
+      if (b) (k.boards.indexOf(b.id) >= 0 ? first : rest).appendChild(el("option", { value: b.id, text: b.name }));
+    });
+    if (first.firstChild) sb.appendChild(first);
+    sb.appendChild(rest);
+    sb.value = lora.board;
+    sb.addEventListener("change", function(){ lora.board = sb.value; lora.band = ""; renderLora(); $("lora-board").focus(); });
+    res.appendChild(el("label", { "class": "field" }, [el("span", { text: t("lora-board") }), sb]));
+    var b = loraB(lora.board);
+    if (b) {
+      // The band is never chosen for the person: nothing on the board says it
+      var sf = el("select", { id: "lora-band" }, [el("option", { value: "", text: t("lora-choose") })]
+        .concat(b.bands.map(function(x){ return el("option", { value: x.id, text: x.name }); })));
+      sf.value = lora.band;
+      sf.addEventListener("change", function(){ lora.band = sf.value; renderLora(); $("lora-band").focus(); });
+      res.appendChild(el("label", { "class": "field" }, [el("span", { text: t("lora-band") }), sf]));
+      if (b.id === "lora32v10") res.appendChild(el("p", { "class": "note danger", text: t("lora-battery") }));
+    }
+  }
+  var ant = el("input", { type: "checkbox", id: "lora-ant" });
+  ant.checked = lora.ant;
+  var go = el("button", { "class": "btn primary", type: "button", id: "lora-go", text: t(lora.how === "update" ? "lora-go-up" : "lora-go") });
+  var ready = function(){ go.disabled = !lora.ant || (lora.how !== "update" && !(lora.board && lora.band)); };
+  ant.addEventListener("change", function(){ lora.ant = ant.checked; ready(); });
+  ready();
+  res.appendChild(el("label", { "class": "radio" }, [ant, el("span", { text: t("lora-ant-ok") })]));
+  go.addEventListener("click", function(){
+    call("/api/lora-flash", { dev: lora.dev, board: lora.board, band: lora.band, how: lora.how })
+      .then(function(r){ if (r.ok) { lora.job = r.job; lora.look = null; renderLora(); follow(); } else alert(refusal(r)); });
+  });
+  res.appendChild(el("div", { "class": "actions" }, [go]));
+}
+
 // ------------------------------------------------------------------ jobs: one at a time, followed here
 var JOB = null;                // the job being shown: its summary, lines, and where it is shown
 var following = false;
@@ -1589,7 +1756,7 @@ function follow(){
   following = true;
   poll();
 }
-function where(kind){ return kind === "build" ? "job-build" : kind === "add" ? "job-add" : "job-sd"; }
+function where(kind){ return kind === "build" ? "job-build" : kind === "add" ? "job-add" : /^lora-/.test(kind) ? "job-lora-b" : "job-sd"; }
 function poll(){
   var from = JOB && JOB.lines ? JOB.next : 0;
   call("/api/job?from=" + from).then(function(r){
@@ -1624,12 +1791,16 @@ function phase(){
       else if (/signed by OpenWrt key/.test(s)) p.text = t("ph-sig");
       else if (/^Erasing the old partition table/.test(s)) p.text = t("ph-erase");
       else if ((m = /^Writing (\d+) MiB/.exec(s))) { p.text = tf("ph-write", { n: m[1] }); p.total = +m[1] * 1048576; }
+      else if (/^Asking (the board|its chip)/.test(s)) p.text = t("ph-lora-ask");
+      else if (/(Checking firmware file availability|Decompressing firmware)/.test(s)) p.text = t("ph-lora-fw");
+      else if (/(Flashing RNode firmware|Updating RNode firmware)/.test(s)) p.text = t("ph-lora-write");
+      else if (/(Clearing old EEPROM|Bootstrapping device EEPROM)/.test(s)) p.text = t("ph-lora-id");
       else if (/^Reading the card back/.test(s)) p.text = t("ph-verify");
       else if (/^(Building images|make\[|Installing packages|Finalizing root filesystem)/.test(s)) p.text = t("ph-make");
     }
   }
   var cur = JOB.cur || "";
-  var m2 = /(\d{1,3})%/.exec(cur);
+  var m2 = /(\d{1,3}) ?%/.exec(cur);
   if (m2) p.pct = Math.min(100, +m2[1]);
   var m3 = /^(\d+) bytes/.exec(cur);
   if (m3 && p.total) p.pct = Math.min(100, Math.round(100 * m3[1] / p.total));
@@ -1638,7 +1809,13 @@ function phase(){
 // A known reason for a stop, said in the page's language
 function hint(){
   var txt = JOB.lines.slice(-60).join("\n");
+  // builder/lora-board says why it stopped: "stop", a code, words
+  var lo = /^lora-/.test(JOB.kind) && /(?:^|\n)stop\t([a-z-]+)\t[^\n]*\s*$/.exec(txt);
+  if (lo && T["lora-e-" + lo[1]]) return t("lora-e-" + lo[1]);
+  if (lo && lo[1] === "no-net") return t("hint-net");
+  if (lo && lo[1] === "no-port") return t("lora-e-gone");
   var rules = [
+    [/^no-crypto:/m, "hint-crypto"],
     [/OpenWrt's packages could not be downloaded|Download failed|wget: exited with error|could not be fetched|No \S+ release for/, "hint-net"],
     [/signature check FAILED|which is not in trust\/|No signature at/, "hint-sig"],
     [/Put admin SSH public keys|No usable key in keys/, "hint-admin"],
@@ -1664,7 +1841,7 @@ var jc = null;
 function drawJob(rebuild){
   var running = JOB.running, ok = !running && JOB.code === 0;
   var host = $(where(JOB.kind));
-  ["job-build", "job-add", "job-sd"].forEach(function(id){ if (id !== where(JOB.kind)) clear($(id)); });
+  ["job-build", "job-add", "job-sd", "job-lora-b"].forEach(function(id){ if (id !== where(JOB.kind)) clear($(id)); });
   if (rebuild || !jc || jc.id !== JOB.id || jc.root.parentNode !== host) {
     clear(host);
     jc = { id: JOB.id };
@@ -1677,6 +1854,7 @@ function drawJob(rebuild){
     jc.ask = el("div");
     jc.stop = el("div", { "class": "actions" }, [el("button", { "class": "btn", type: "button", text: t("stop"), onclick: function(){
       if (JOB.kind === "sd-write" && !confirm(t("stop-sd"))) return;
+      if (JOB.kind === "lora-flash" && !confirm(t("stop-lora"))) return;
       call("/api/stop", {}); } })]);
     jc.end = el("div");
     jc.pre = el("pre", { "class": "log" });
@@ -1718,6 +1896,7 @@ function drawJob(rebuild){
   var b = $("busy");
   clear(b);
   if (running) b.appendChild(el("b", { text: "● " + t("job-" + JOB.kind) + " · " + (ph.image || ph.text || t("running")) }));
+  if (running) $("sd-look").disabled = $("lora-look").disabled = true;    // one job at a time
   renderSummary();
 }
 function endWords(ok){
@@ -1746,6 +1925,8 @@ function endWords(ok){
     if (JOB.lines.some(function(s){ return /^OK: \/home is kept/.test(s); })) w2.push([t("sd-ok-home"), "note"]);
     return w2;
   }
+  if (JOB.kind === "lora-flash" && JOB.result && JOB.result.done)
+    return [[tf("lora-ok", { b: JOB.result.done.name, v: JOB.result.done.version })], [t("lora-next"), "note"]];
   return [];
 }
 function jobEnded(){
@@ -1759,7 +1940,10 @@ function jobEnded(){
   if (JOB.kind === "build") { refresh().then(sdImages); return; }
   if (JOB.kind === "sd-look") { sd.look = JOB.code === 0 ? JOB.result : null; sd.mode = null; }
   if (JOB.kind === "sd-write") { sd.look = null; sd.mode = null; }      // another card: look at it first
-  refresh().then(renderSD);
+  // Only for a job started here since the page opened: an older one, shown again, says nothing of this board
+  if (JOB.kind === "lora-look" && JOB.id === lora.job) { lora.look = JOB.code === 0 ? JOB.result : null; lora.how = null; lora.board = ""; lora.band = ""; }
+  if (JOB.kind === "lora-flash" && JOB.id === lora.job) { lora.look = null; lora.dev = null; lora.ports = []; lora.searched = false; }   // the next board: found again
+  refresh().then(function(){ renderSD(); renderLora(); });
 }
 
 // sudo asks for the password: a box in the job's card

@@ -65,6 +65,8 @@ RE_USES = re.compile(r"^uses=[a-z+-]+,[a-z+-]+,[a-z+-]+,[a-z+-]+\Z")
 RE_LORA = re.compile(r"^(village|flyway),([0-9]|1[0-9]|2[0-2])\Z")
 RE_COUNTRY = re.compile(r"^[A-Za-z]{2}\Z")
 RE_DEV = re.compile(r"^/dev/[A-Za-z0-9]+\Z")
+RE_TTY = re.compile(r"^/dev/tty(ACM|USB)[0-9]{1,3}\Z")
+RE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}\Z")
 
 
 def build_env(extra=None):
@@ -245,6 +247,8 @@ class Job:
                       "cur": self.cur})
             if not self.running and self.kind == "sd-look":
                 s["result"] = self._sd_result()
+            if not self.running and self.kind in ("lora-look", "lora-flash"):
+                s["result"] = self._lora_result()
             return s
 
     def summary_nolock(self):
@@ -261,6 +265,21 @@ class Job:
                 f = ln.split("\t")
                 home = None if f[1] == "none" else {"start": int(f[1]), "size": int(f[2])}
         return {"table": table, "home": home}
+
+    def _lora_result(self):
+        """What builder/lora-board said of the board: does it run RNode, which boards it can be"""
+        r = {"rnode": None, "how": "", "boards": [], "chip": "", "mb": "", "done": None}
+        for ln in self.lines:
+            f = ln.split("\t")
+            if f[0] == "rnode" and len(f) >= 6:
+                r["rnode"] = {"version": f[1], "name": f[2], "board": f[3], "band": f[4]}
+            elif f[0] == "chip" and len(f) >= 3:
+                r["chip"], r["mb"] = f[1], f[2]
+            elif f[0] == "found" and len(f) >= 2:
+                r["how"], r["boards"] = f[1], f[2:]
+            elif f[0] == "done" and len(f) >= 4:
+                r["done"] = {"dev": f[1], "version": f[2], "name": f[3]}
+        return r
 
 
 class Password:
@@ -426,7 +445,8 @@ class Handler(BaseHTTPRequestHandler):
         if not fn:
             return self._send(404, {"error": "unknown"})
         changes = name not in ("post_askpass", "post_password", "post_stop", "post_check", "post_find",
-                               "post_roles", "post_approvers", "post_open", "post_sd_images", "post_sd_disks")
+                               "post_roles", "post_approvers", "post_open", "post_sd_images", "post_sd_disks",
+                               "post_lora_ports")
         if changes and busy():
             return self._send(409, {"error": "busy"})
         return fn(body)
@@ -633,6 +653,37 @@ class Handler(BaseHTTPRequestHandler):
                 or not re.match(r"^[A-Za-z0-9]{1,32}\Z", typed):
             return self._send(200, {"ok": False, "error": "args"})
         j = start_job("sd-write", ["api", "sd-write", img, dev, mode, typed])
+        self._send(200, {"ok": j is not None, "job": j.id if j else None})
+
+    # A LoRa board: the USB ports, with every board the installer knows; which one it is; its firmware
+    def post_lora_ports(self, b):
+        ok, out, code, words = api(["lora-ports"])
+        r = {"ok": ok, "ports": [], "boards": [], "code": None if ok else code, "error": None if ok else words}
+        for row in out.splitlines():
+            f = row.split("\t")
+            if f[0] == "port" and len(f) >= 6 and RE_TTY.match(f[1]):
+                r["ports"].append({"dev": f[1], "id": f[2], "name": " ".join(x for x in f[3:5] if x), "group": f[5]})
+        for row in api(["lora-boards"])[1].splitlines():
+            f = row.split("\t")
+            if f[0] == "board" and len(f) >= 3:
+                r["boards"].append({"id": f[1], "name": f[2], "bands": []})
+            elif f[0] == "band" and len(f) >= 4 and r["boards"]:
+                r["boards"][-1]["bands"].append({"id": f[2], "name": f[3]})
+        self._send(200, r)
+
+    def post_lora_look(self, b):
+        dev = str(b.get("dev") or "")
+        if not RE_TTY.match(dev):
+            return self._send(200, {"ok": False, "error": "dev"})
+        j = start_job("lora-look", ["api", "lora-look", dev])
+        self._send(200, {"ok": j is not None, "job": j.id if j else None})
+
+    def post_lora_flash(self, b):
+        dev, board, band, how = (str(b.get(k) or "") for k in ("dev", "board", "band", "how"))
+        if not RE_TTY.match(dev) or how not in ("install", "update", "again") \
+                or (how != "update" and not (RE_ID.match(board) and RE_ID.match(band))):
+            return self._send(200, {"ok": False, "error": "args"})
+        j = start_job("lora-flash", ["api", "lora-flash", dev] + (["", ""] if how == "update" else [board, band]) + [how])
         self._send(200, {"ok": j is not None, "job": j.id if j else None})
 
     def post_stop(self, b):

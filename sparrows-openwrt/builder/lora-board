@@ -1,0 +1,562 @@
+#!/usr/bin/env python3
+"""lora-board: put the RNode firmware on a LoRa board, for the builder page and  ./build.sh lora.
+
+It finds the board, says which model it is when that can be known, and drives Reticulum's own installer
+(rnodeconf, the same version as the units run) with the right answers. It never guesses in silence: a
+person confirms the model and the band before anything is written.
+
+  lora-board list                         the USB serial ports of this computer
+  lora-board look <port>                  which board is it? (restarts the board, changes nothing on it)
+  lora-board boards                       every board and band the installer knows
+  lora-board flash <port> <board> <band> [install|update|again]
+                                          install: a new board. update: the newest firmware on an RNode.
+                                          again: wipe what the board says it is, then install
+  lora-board ask                          the same, with questions, in a terminal
+  lora-board tool <arguments>             rnodeconf itself, e.g.  tool /dev/ttyACM0 -b  (Bluetooth on)
+
+What can be known of a board by its USB port:
+- it already runs RNode: it says its exact model and band;
+- an nRF52 board (RAK4631, T-Echo, Heltec T114) gives its name over USB;
+- an ESP32 board gives its chip and its flash size, no name: often one model fits, sometimes a few.
+- never the band (433 or 868/915 MHz) of a board without RNode: it is printed on the board or its bag.
+build.sh gives the folder of the tools in SPARROWS_LORA_TOOLS (lora-tools.conf: pinned, checked).
+Status: NOT YET TESTED with a real board. Tried 2026-12-25 on a laptop: rnodeconf 1.6.1 itself, the real
+firmware files, and a fake board.
+"""
+import glob
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+
+TOOLS = os.environ.get("SPARROWS_LORA_TOOLS", "")
+SYS = os.environ.get("SPARROWS_LORA_SYS", "/sys/class/tty")          # tests only
+SILENCE = 240                                    # seconds without a word from the installer: stopped
+
+LOW, HIGH = "433 MHz", "868/915/923 MHz"
+# Each band of a board: its id, what the person reads, the line of the installer's menu, the model code
+# the board carries afterwards, and the firmware file. The menu's lines are matched by their words, not
+# by their numbers (a new version may number them otherwise), and the firmware file is compared with the
+# installer's own summary before the yes: if they differ, nothing is written.
+BOARDS = [
+    ("heltec3", "Heltec LoRa32 V3", r"Heltec LoRa32 v3", [
+        ("868", HIGH, [r"868 MHz"], "ca", "rnode_firmware_heltec32v3.zip"),
+        ("433", LOW, [r"433 MHz"], "c5", "rnode_firmware_heltec32v3.zip")]),
+    ("heltec4", "Heltec LoRa32 V4", r"Heltec LoRa32 v4", [
+        ("868", HIGH, [r"868 MHz"], "c8", "rnode_firmware_heltec32v4pa.zip")]),
+    ("heltec2", "Heltec LoRa32 V2", r"Heltec LoRa32 v2", [
+        ("868", HIGH, [r"868 MHz"], "c9", "rnode_firmware_heltec32v2.zip"),
+        ("433", LOW, [r"433 MHz"], "c4", "rnode_firmware_heltec32v2.zip")]),
+    ("t114", "Heltec Mesh Node T114", r"Heltec T114", [
+        ("868", HIGH, [r"868 MHz"], "c7", "rnode_firmware_heltec_t114.zip"),
+        ("433", LOW, [r"433 MHz"], "c6", "rnode_firmware_heltec_t114.zip")]),
+    ("t3s3", "LilyGO T3S3", r"LilyGO LoRa T3S3", [
+        ("868-sx1262", HIGH + ", SX1262", [r"868.*SX1262"], "a6", "rnode_firmware_t3s3.zip"),
+        ("868-sx1276", HIGH + ", SX1276", [r"868.*SX1276"], "aa", "rnode_firmware_t3s3_sx127x.zip"),
+        ("433-sx1268", LOW + ", SX1268", [r"433.*SX1268"], "a1", "rnode_firmware_t3s3.zip"),
+        ("433-sx1278", LOW + ", SX1278", [r"433.*SX1278"], "a5", "rnode_firmware_t3s3_sx127x.zip"),
+        ("2400", "2.4 GHz, SX1280", [r"2\.4 GHz"], "ac", "rnode_firmware_t3s3_sx1280_pa.zip")]),
+    ("tbeam", "LilyGO T-Beam", r"LilyGO T-Beam$", [
+        ("868-sx1262", HIGH + ", SX1262", [r"868.*SX1262"], "e8", "rnode_firmware_tbeam_sx1262.zip"),
+        ("868-sx1276", HIGH + ", SX1276", [r"868.*SX1276"], "e9", "rnode_firmware_tbeam.zip"),
+        ("433-sx1268", LOW + ", SX1268", [r"433.*SX1268"], "e3", "rnode_firmware_tbeam_sx1262.zip"),
+        ("433-sx1278", LOW + ", SX1278", [r"433.*SX1278"], "e4", "rnode_firmware_tbeam.zip")]),
+    ("tbeam-supreme", "LilyGO T-Beam Supreme", r"LilyGO T-Beam Supreme", [
+        ("868", HIGH, [r"868"], "dc", "rnode_firmware_tbeam_supreme.zip"),
+        ("433", LOW, [r"433"], "db", "rnode_firmware_tbeam_supreme.zip")]),
+    ("tdeck", "LilyGO T-Deck", r"LilyGO T-Deck", [
+        ("868", HIGH, [r"868"], "d9", "rnode_firmware_tdeck.zip"),
+        ("433", LOW, [r"433"], "d4", "rnode_firmware_tdeck.zip")]),
+    ("techo", "LilyGO T-Echo", r"LilyG[oO] T-Echo", [
+        ("868", HIGH, [r"868 MHz"], "17", "rnode_firmware_techo.zip"),
+        ("433", LOW, [r"433 MHz"], "16", "rnode_firmware_techo.zip")]),
+    ("lora32v21", "LilyGO LoRa32 V2.1 (T3 V1.6, V1.6.1)", r"LilyGO LoRa32 v2\.1", [
+        ("868", HIGH, [r"868/915/923 MHz$"], "b9", "rnode_firmware_lora32v21.zip"),
+        ("868-tcxo", HIGH + ", TCXO", [r"868.*TCXO"], "b9", "rnode_firmware_lora32v21_tcxo.zip"),
+        ("433", LOW, [r"433 MHz$"], "b4", "rnode_firmware_lora32v21.zip"),
+        ("433-tcxo", LOW + ", TCXO", [r"433.*TCXO"], "b4", "rnode_firmware_lora32v21_tcxo.zip")]),
+    ("lora32v20", "LilyGO LoRa32 V2.0", r"LilyGO LoRa32 v2\.0", [
+        ("868", HIGH, [r"868 MHz"], "b8", "rnode_firmware_lora32v20.zip"),
+        ("433", LOW, [r"433 MHz"], "b3", "rnode_firmware_lora32v20.zip")]),
+    ("lora32v10", "LilyGO LoRa32 V1.0", r"LilyGO LoRa32 v1\.0", [
+        ("868", HIGH, [r"868 MHz"], "bb", "rnode_firmware_lora32v10.zip"),
+        ("433", LOW, [r"433 MHz"], "ba", "rnode_firmware_lora32v10.zip")]),
+    ("rak4631", "RAK4631 (WisBlock)", r"RAK4631", [
+        ("868", HIGH, [r"868 MHz"], "12", "rnode_firmware_rak4631.zip"),
+        ("433", LOW, [r"433 MHz"], "11", "rnode_firmware_rak4631.zip")]),
+    ("xiao-s3", "Seeed XIAO ESP32S3 + Wio-SX1262", r"Seeed XIAO ESP32S3", [
+        ("868", "868 MHz", [r"868 MHz"], "dd", "rnode_firmware_xiao_esp32s3.zip"),
+        ("433", LOW, [r"433 MHz"], "de", "rnode_firmware_xiao_esp32s3.zip")]),
+    ("rnode", "RNode (ready-made or from a recipe)", r"A specific kind of RNode", [
+        ("868-v21", "Handheld v2.1, 820-1020 MHz", [r"Handheld v2\.1.*820"], "a7", "rnode_firmware_ng21.zip"),
+        ("433-v21", "Handheld v2.1, 410-525 MHz", [r"Handheld v2\.1.*410"], "a2", "rnode_firmware_ng21.zip"),
+        ("868-v1", "Original v1.x, 820-1020 MHz", [r"Original v1.*820"], "a9", "rnode_firmware.hex"),
+        ("433-v1", "Original v1.x, 410-525 MHz", [r"Original v1.*410"], "a4", "rnode_firmware.hex"),
+        ("868-v22", "Prototype v2.2, 820-1020 MHz", [r"Prototype v2\.2.*820"], "a6", "rnode_firmware_t3s3.zip"),
+        ("433-v22", "Prototype v2.2, 410-525 MHz", [r"Prototype v2\.2.*410"], "a1", "rnode_firmware_t3s3.zip")]),
+    ("homebrew", "Homebrew (SX1276 or SX1278 module)", r"Homebrew RNode", [
+        (i + "-" + p, n + ", " + pn, [mcu, trx] + more, code, fw)
+        for i, n, mcu, more, fw in (
+            ("esp32", "ESP32", r"ESP32", [r"Generic ESP32"], "rnode_firmware_esp32_generic.zip"),
+            ("huzzah32", "Adafruit Feather ESP32", r"ESP32", [r"HUZZAH32"], "rnode_firmware_featheresp32.zip"),
+            ("atmega1284p", "ATmega1284P", r"1284P", [], "rnode_firmware.hex"),
+            ("atmega2560", "ATmega2560", r"2560", [], "rnode_firmware_m2560.hex"))
+        for p, pn, trx, code in (("boost", "antenna on PA_BOOST", r"PA_BOOST", "fe"),
+                                 ("rfo", "antenna on RFO", r"RFO", "ff"))]),
+]
+# The newest firmware no longer comes for the AVR boards: the last release that has their file
+# (github.com/markqvist/RNode_Firmware/releases, read 2026-12-25)
+LAST = {"rnode_firmware.hex": "1.78", "rnode_firmware_m2560.hex": "1.69"}
+RELEASES = "https://github.com/markqvist/rnode_firmware/releases/"
+NRF = ["rak4631", "techo", "t114"]
+S3 = ["heltec3", "heltec4", "t3s3", "tbeam-supreme", "tdeck", "xiao-s3"]
+ESP32 = ["lora32v21", "tbeam", "heltec2", "lora32v20", "lora32v10", "rnode", "homebrew"]
+AVR = ["rnode", "homebrew"]
+BRIDGES = {"10c4:ea60", "1a86:55d4", "1a86:55d3", "1a86:7523", "0403:6001", "0403:6015"}   # USB serial chips
+
+
+def say(*fields):
+    print("\t".join(str(f).replace("\t", " ").replace("\n", " ") for f in fields), flush=True)
+
+
+def stop(code, words):
+    """The page shows its own words for the code, and these after them"""
+    say("stop", code, words)
+    sys.exit(1)
+
+
+def board(i):
+    for b in BOARDS:
+        if b[0] == i:
+            return b
+    return None
+
+
+# ---------------------------------------------------------------- the USB ports
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return "".join(c for c in f.read().strip() if c.isprintable())[:80]
+    except OSError:
+        return ""
+
+
+def ports():
+    """The USB serial ports: name, USB identifiers, the name the board gives, its serial number. From
+    /sys: nothing is opened, so no board restarts"""
+    out = []
+    for t in sorted(glob.glob(SYS + "/ttyACM*") + glob.glob(SYS + "/ttyUSB*")):
+        d = os.path.realpath(t + "/device")
+        while d != "/" and not os.path.exists(d + "/idVendor"):
+            d = os.path.dirname(d)
+        if d == "/":
+            continue
+        out.append({"dev": "/dev/" + os.path.basename(t), "id": "%s:%s" % (read(d + "/idVendor"), read(d + "/idProduct")),
+                    "maker": read(d + "/manufacturer"), "product": read(d + "/product"), "serial": read(d + "/serial")})
+    return out
+
+
+def port_of(dev):
+    for p in ports():
+        if p["dev"] == dev:
+            return p
+    stop("no-port", "%s is not a USB serial port of this computer" % dev)
+
+
+def may_open(dev):
+    """Can this user open the port? If not: the group that can, as Linux says it"""
+    if os.access(dev, os.R_OK | os.W_OK):
+        return None
+    try:
+        import grp
+        return grp.getgrgid(os.stat(dev).st_gid).gr_name
+    except (OSError, KeyError):
+        return "dialout"
+
+
+def check_port(dev):
+    p, g = port_of(dev), may_open(dev)
+    if g:
+        stop("no-right", g)
+    return p
+
+
+# ---------------------------------------------------------------- the tools
+
+def env():
+    e = dict(os.environ)
+    e.update({"PYTHONPATH": TOOLS, "PYTHONUNBUFFERED": "1", "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
+              "PYTHONSAFEPATH": "1", "PATH": TOOLS + "/bin:" + e.get("PATH", "/usr/bin:/bin"), "TERM": "dumb"})
+    return e
+
+
+def rnodeconf(args):
+    # -c, not -m: a new laptop has no esptool yet, so the one inside rnodeconf is put in its place first
+    return [sys.executable, "-c", "import os, sys\nimport RNS.Utilities.rnodeconf as r\n"
+            "if not os.path.isfile(r.RT_PATH): r.extract_recovery_esptool()\n"
+            "sys.argv[0] = 'rnodeconf'\nr.main()"] + args
+
+
+def run(cmd, timeout):
+    """A tool that asks nothing: all it said"""
+    try:
+        p = subprocess.run(cmd, env=env(), cwd=TOOLS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=timeout)
+        return p.stdout.decode("utf-8", "replace")
+    except subprocess.TimeoutExpired as e:
+        return (e.stdout or b"").decode("utf-8", "replace")
+
+
+def rnode_info(dev):
+    """A board that runs RNode: what it says of itself. None: no RNode answers"""
+    out = run(rnodeconf([dev, "--info"]), 40)
+    v = re.search(r"Current firmware version: *([0-9.]+)", out)
+    if not v:
+        return None
+    m = re.search(r"Product *: (.+?) \(([0-9a-f]{2}):([0-9a-f]{2})", out)
+    s = re.search(r"Device signature *: (.+)", out)
+    return {"version": v.group(1), "name": m.group(1) if m else "", "model": m.group(3) if m else "",
+            "signed": bool(s and not s.group(1).startswith("Unverified"))}
+
+
+def esp(dev):
+    """The chip and its flash, in MB, as Espressif's esptool reads them; (None, None): no ESP answers"""
+    tool = os.path.expanduser("~/.config/rnodeconf/recovery_esptool.py")
+    out = run([sys.executable, tool, "--port", dev, "--baud", "115200", "--connect-attempts", "4", "flash_id"], 60)
+    c = re.search(r"Chip is (ESP[0-9A-Z-]*)", out) or re.search(r"Detecting chip type\.* *(ESP[0-9A-Z-]*)", out)
+    f = re.search(r"Detected flash size: (\d+)MB", out)
+    chip = c.group(1) if c else None
+    if chip:                                     # ESP32-D0WDQ6, ESP32-PICO-D4...: the first ESP32
+        chip = next((k for k in ("ESP32-S3", "ESP32-S2", "ESP32-C", "ESP32-H", "ESP32-P4") if chip.startswith(k)),
+                    "ESP32" if chip.startswith("ESP32") else chip)
+    return chip, int(f.group(1)) if f else None
+
+
+# ---------------------------------------------------------------- which board is it?
+
+def by_usb(p):
+    """What the USB identifiers alone say: (how sure, boards), or None when the chip must be asked. From
+    the makers' own board files (Meshtastic's and Espressif's lists, read 2026-12-25)"""
+    name = p["product"].lower()
+    if "rak4631" in name:
+        return "sure", ["rak4631"]
+    if "t-echo" in name or "ttgo_eink" in name:
+        return "likely", ["techo"]
+    if "ht-n5262" in name:                       # also other Heltec nRF52 boards, which RNode doesn't know
+        return "likely", ["t114"]
+    if p["id"].startswith("239a:"):
+        return "several", NRF
+    if p["id"] in ("2886:0056", "2886:8056"):
+        return "likely", ["xiao-s3"]
+    return None
+
+
+def by_chip(p, chip, mb):
+    if chip == "ESP32-S3":
+        if p["id"] in BRIDGES:                   # of the S3 boards RNode knows, only this one has a serial chip
+            return ("likely", ["heltec3"]) if mb in (8, None) else ("several", S3)
+        return {4: ("likely", ["t3s3"]), 8: ("several", ["tbeam-supreme", "xiao-s3"]),
+                16: ("several", ["heltec4", "tdeck"])}.get(mb, ("several", S3))
+    if chip == "ESP32":
+        return ("likely", ["heltec2"]) if mb == 8 else ("several", ESP32)
+    if chip:
+        return "none", []                        # a chip RNode has no firmware for
+    return "unknown", (AVR if p["id"].startswith("0403:") or p["id"].startswith("2341:") else [])
+
+
+def by_model(model):
+    """The board and band of a model code an RNode carries. What one code can't tell (which homebrew board,
+    with a TCXO or not) stays empty"""
+    hits = [(b[0], x[0]) for b in BOARDS for x in b[3] if x[3] == model]
+    if not hits:
+        return "", ""
+    return hits[0][0], hits[0][1] if len({h for h in hits if h[0] == hits[0][0]}) == 1 else ""
+
+
+def look(dev):
+    p = check_port(dev)
+    say("usb", p["id"], p["maker"], p["product"])
+    print("Asking the board whether it runs RNode...", flush=True)
+    r = rnode_info(dev)
+    if r:
+        b, band = by_model(r["model"])
+        say("rnode", r["version"], r["name"], b, band, 1 if r["signed"] else 0)
+        if b:
+            say("found", "sure", b)
+            return
+    got = by_usb(p)
+    if not got:
+        print("Asking its chip...", flush=True)
+        chip, mb = esp(dev)
+        say("chip", chip or "", mb or "")
+        got = by_chip(p, chip, mb)
+    say("found", got[0], *got[1])
+
+
+# ---------------------------------------------------------------- the installer, driven
+
+class Installer:
+    """rnodeconf --autoinstall, answered by what it asks. A question this program doesn't know: stopped"""
+
+    def __init__(self, cmd):
+        self.p = subprocess.Popen(cmd, env=env(), cwd=TOOLS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, start_new_session=True)
+        self.seen = ""                           # since the last answer
+        self.all = ""
+
+    def kill(self):
+        try:
+            os.killpg(self.p.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+    def answer(self, text):
+        self.seen = ""
+        self.p.stdin.write(text.encode() + b"\n")
+        self.p.stdin.flush()
+
+    def follow(self, on_question=None):
+        """Until the tool ends. Stopped with this program: it is in a group of its own, so that it can be
+        stopped whole, with the tool it runs to write"""
+        try:
+            return self._follow(on_question or (lambda i: None))
+        except BaseException:
+            self.kill()
+            raise
+
+    def _follow(self, on_question):
+        fd, quiet = self.p.stdout.fileno(), time.time()
+        while True:
+            if not select.select([fd], [], [], 1)[0]:
+                if time.time() - quiet > SILENCE:
+                    self.kill()
+                    stop("silent", "the installer said nothing more for %d s" % SILENCE)
+                continue
+            data = os.read(fd, 65536)
+            if not data:
+                return self.p.wait()
+            quiet = time.time()
+            text = data.decode("utf-8", "replace")
+            sys.stdout.write(text)
+            sys.stdout.flush()
+            self.seen += text
+            self.all += text
+            on_question(self)
+
+
+def choice(text, words):
+    """The number of the menu line that holds these words, in what the installer just said"""
+    hits = [m.group(1) for m in re.finditer(r"(?m)^\[(\d+)\] +(.*?)\s*$", text) if re.search(words, m.group(2))]
+    return hits[0] if len(hits) == 1 else None
+
+
+def release(fw):
+    return ["--fw-version", LAST[fw], "--fw-url", RELEASES] if fw in LAST else []
+
+
+def asks_nothing(i):
+    if "Hit enter" in i.seen:
+        i.kill()
+        stop("no-net" if "if you want to proceed" in i.seen else "changed", "the installer asked something new")
+
+
+def install(dev, b, band, slow=False):
+    left = list(band[2])
+
+    def on_question(i):
+        s = i.seen
+        if re.search(r"Hit enter (to continue|if you're sure you wish to continue)\.\n-+\n$", s):
+            i.answer("")
+        elif s.endswith("? ") and "matches your device type" in s:
+            n = choice(s, b[2])
+            if not n:
+                i.kill()
+                stop("changed", "the installer's menu has no line for %s" % b[1])
+            i.answer(n)
+        elif s.endswith("[y/N] "):
+            port = re.search(r"Serial port *: (\S+)", s)
+            fw = re.search(r"Firmware file *: (\S+)", s)
+            if left or not port or port.group(1) != dev or not fw or fw.group(1) != band[4]:
+                i.kill()
+                stop("changed", "the installer's summary is not what was chosen: nothing written")
+            i.answer("y")
+        elif s.endswith("? ") and choice(s, r"."  if s.count("\n[") == 1 else r"^\Z") is None and "\n[" in s:
+            n = choice(s, left.pop(0)) if left else None
+            if not n:
+                i.kill()
+                stop("changed", "the installer asked something new: nothing written")
+            i.answer(n)
+        elif "Hit enter if you want to proceed" in s:
+            i.kill()
+            stop("no-net", "the list of firmware versions could not be fetched")
+        elif re.search(r"Hit enter.*\n.*\n$", s) and not re.search(r"Hit enter (to|if you're sure you wish to) continue", s):
+            i.kill()
+            stop("changed", "the installer asked something new")
+
+    i = Installer(rnodeconf([dev, "--autoinstall"] + release(band[4])
+                            + (["--baud-flash", "115200"] if slow else [])))
+    i.follow(on_question)
+    return i.all
+
+
+def why(out):
+    """What stopped the installer, from its own words"""
+    for code, words in (("already", "already installed and provisioned"), ("no-net", "Could not download required firmware"),
+                        ("no-net", "Failed to retr"), ("no-net", "An error occurred while reading version information"),
+                        ("corrupt", "Firmware corrupt"), ("no-avrdude", "\"avrdude\""), ("busy", "Could not open the specified"),
+                        ("flash", "Error from flasher"), ("flash", "Error while flashing"), ("newest", "already installed on this device")):
+        if words in out:
+            return code
+    return "failed"
+
+
+def same_board(p):
+    """Where the board is now: its port may have a new name after a restart, its serial number stays. Many
+    serial chips all carry the same number (0001): then the same port"""
+    for _ in range(20):
+        now = ports()
+        if any(q["dev"] == p["dev"] and q["serial"] == p["serial"] for q in now):
+            return p["dev"]
+        same = [q["dev"] for q in now if p["serial"] and q["serial"] == p["serial"]]
+        if len(same) == 1:
+            return same[0]
+        time.sleep(1)
+    stop("gone", "the board is no longer on its USB port")
+
+
+def wipe(p):
+    """Remove what the board says it is (its model, its band, its signature): needs a running RNode"""
+    print(run(rnodeconf([same_board(p), "--eeprom-wipe"]), 60), flush=True)
+    time.sleep(8)
+    return same_board(p)
+
+
+def flash(dev, bid, bandid, how="install"):
+    b = board(bid)
+    band = next((x for x in b[3] if x[0] == bandid), None) if b else None
+    if how not in ("install", "update", "again") or (how != "update" and not band):
+        stop("form", "not a board and a band of the list (lora-board boards)")
+    p = check_port(dev)
+    if how == "update":
+        now = rnode_info(dev)
+        if not now:
+            stop("mute", "no RNode answers on this port")
+        fw = [x[4] for b in BOARDS for x in b[3] if x[3] == now["model"] and b[0] != "homebrew"]
+        i = Installer(rnodeconf([dev, "--update"] + (release(fw[0]) if fw else [])))
+        i.follow(asks_nothing)
+        out = i.all
+        code = why(out)
+        if code != "newest" and "Firmware update completed successfully" not in out:
+            stop(code, "the update did not end well")
+    else:
+        if how == "again":
+            dev = wipe(p)
+        out = install(dev, b, band)
+        if "a valid EEPROM was already present" in out:
+            # RNode was on it once, then another firmware: what it said it was is still there, and the
+            # installer leaves it. Wiped, and installed whole
+            print("\nIt was an RNode before: wiped, and once more...", flush=True)
+            dev = wipe(p)
+            out = install(dev, b, band)
+        if why(out) == "flash":                  # some boards and cables can't follow the usual speed
+            print("\nOnce more, slower...", flush=True)
+            time.sleep(2)
+            dev = same_board(p)
+            out = install(dev, b, band, slow=True)
+        if "Bootstrapping successful" not in out:
+            stop(why(out), "the installer did not end well")
+    # What the installer says is not enough: the board is asked again. An nRF52 may have a new port name
+    print("Asking the board again...", flush=True)
+    time.sleep(6)
+    dev = same_board(p)
+    r = rnode_info(dev)
+    if not r:
+        stop("mute", "the firmware is written, but the board doesn't answer as an RNode")
+    if band and how != "update" and r["model"] != band[3]:
+        stop("other", "the board says it is %s, not what was chosen" % (r["name"] or "unknown"))
+    say("done", dev, r["version"], r["name"])
+
+
+# ---------------------------------------------------------------- in a terminal
+
+def pick(title, items, default=None):
+    print("\n" + title)
+    for n, (_, text) in enumerate(items, 1):
+        print("  %2d) %s" % (n, text))
+    a = input("Which one?%s " % (" (Enter = %d)" % (default + 1) if default is not None else "")).strip()
+    if not a and default is not None:
+        return items[default][0]
+    if not a.isdigit() or not 1 <= int(a) <= len(items):
+        sys.exit("Nothing done.")
+    return items[int(a) - 1][0]
+
+
+def ask():
+    ps = ports()
+    if not ps:
+        sys.exit("No USB serial port. Plug the board in with a USB cable that carries data (some only charge).")
+    print("Screw or clip the antenna on the board first: a radio without one can be damaged.")
+    dev = pick("The board's port:", [(p["dev"], "%s  %s" % (p["dev"], p["product"] or p["id"])) for p in ps], 0 if len(ps) == 1 else None)
+    p = check_port(dev)
+    print("Looking at it...")
+    r, how = rnode_info(dev), "install"
+    if r and r["model"]:
+        print("It already runs RNode %s: %s." % (r["version"], r["name"]))
+        how = pick("What to do?", [("update", "update its firmware"), ("again", "it is another model or band: install again")], 0)
+        if how == "update":
+            return flash(dev, "", "", "update")
+        got = ("several", [])
+    else:
+        got = by_usb(p) or by_chip(p, *esp(dev))
+    if got[0] == "none":
+        sys.exit("RNode has no firmware for this board's chip.")
+    first = got[1]
+    order = [board(i) for i in first] + [b for b in BOARDS if b[0] not in first]
+    if first:
+        print({"sure": "It says it is a %s.", "likely": "Most likely a %s."}.get(got[0], "It can be: %s.")
+              % ", ".join(board(i)[1] for i in first))
+    bid = pick("The board (its name is printed on it):", [(b[0], b[1]) for b in order], 0 if len(first) == 1 else None)
+    band = pick("Its band (printed on the board or its bag. In Europe: 868):", [(x[0], x[1]) for x in board(bid)[3]])
+    if input("Write RNode on %s, as a %s? Its present firmware goes. [y/N] " % (dev, board(bid)[1])).strip().lower() not in ("y", "yes"):
+        sys.exit("Nothing done.")
+    flash(dev, bid, band, how)
+
+
+def main(a):
+    if a == ["list"]:
+        for p in ports():
+            say("port", p["dev"], p["id"], p["maker"], p["product"], may_open(p["dev"]) or "")
+        return
+    if a == ["boards"]:
+        for b in BOARDS:
+            say("board", b[0], b[1])
+            for x in b[3]:
+                say("band", b[0], x[0], x[1])
+        return
+    if a and a[0] in ("look", "flash", "ask", "tool") and not os.path.isdir(TOOLS + "/RNS"):
+        stop("no-tools", "run this through  ./build.sh lora")
+    if len(a) == 2 and a[0] == "look":
+        look(a[1])
+    elif len(a) in (4, 5) and a[0] == "flash":
+        flash(*a[1:])
+    elif a == ["ask"]:
+        ask()
+    elif a and a[0] == "tool":
+        cmd = rnodeconf(a[1:])
+        os.chdir(TOOLS)
+        os.execve(cmd[0], cmd, dict(env(), TERM=os.environ.get("TERM", "dumb")))
+    else:
+        print(__doc__.split("\n\nWhat can be")[0])
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))
+    try:
+        main(sys.argv[1:])
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nStopped.")
