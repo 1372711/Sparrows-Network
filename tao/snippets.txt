@@ -732,7 +732,8 @@ sudo usermod -aG dialout $USER
 ./build.sh lora tool /dev/ttyUSB0 -b
 
 ### lora-bt
-# Not yet tested on a real board. The board on the laptop's USB, on the port that  ./build.sh lora  showed
+# Pairing tested 2026-12-26 (Heltec V3, Columba). The board on the laptop's USB, on the port that
+# ./build.sh lora  showed
 ./build.sh lora tool /dev/ttyUSB0 -b     # Bluetooth on, also after each restart. Off: -B
 ./build.sh lora tool /dev/ttyUSB0 -p     # pairing mode, 35 s: read the 6-digit code on its screen.
 #                                          Pair from the app; once it is done, press Enter here
