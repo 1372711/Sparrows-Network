@@ -195,8 +195,10 @@ def env(patient=0):
 
 
 # rnodeconf asks a board once whether it is an RNode, about 3 s after it opens the port, then gives up. A
-# Heltec V3 just written needed longer (seen 2026-12-26): it was left with its firmware and without its
-# model. So it asks up to 8 times (about 30 s). PATIENT: from which question on. 2 for an install, whose
+# board that starts slowly would be left with its firmware and without its model. So it asks up to 8 times
+# (about 30 s). It can't help with a board that a phone holds by Bluetooth: RNode then neither reads nor
+# answers its USB port (firmware 1.86, serial_write and buffer_serial), however long it is asked.
+# PATIENT: from which question on. 2 for an install, whose
 # first question goes to a board that may not be an RNode at all; 0: never
 START = """import os, sys
 import RNS.Utilities.rnodeconf as r
