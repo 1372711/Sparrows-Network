@@ -4154,9 +4154,9 @@ rnprobe rnstransport.probe &lt;the other nest's transport hash&gt;   # RSSI and 
   <li><strong>Alguien ausente.</strong> Apagar un teléfono, escribirle, encenderlo: el buzón del nido entrega el mensaje por LoRa.</li>
   <li><strong>El aparato de bolsillo.</strong> Un T-Deck Plus con Ratdeck, en el mismo canal, escribe a un teléfono en el Wi-Fi.</li>
 </ol>
-<p lang="en">In Sideband: Preferences, Connectivity, turn on <em>Connect via RNode</em>; then Hardware, RNode: the channel values, and USB or Bluetooth. For Bluetooth, put the board in pairing mode from that screen, then pair it in Android's Bluetooth settings with the code the board shows. <span class="st nt" data-ui="nt">not yet tested</span></p>
-<p lang="fr">Dans Sideband : Préférences, Connectivité, activer <em>Connect via RNode</em> ; puis Matériel, RNode : les valeurs du canal, et USB ou Bluetooth. Pour le Bluetooth, mettre la carte en mode appairage depuis cet écran, puis l'appairer dans les réglages Bluetooth d'Android avec le code que la carte affiche. <span class="st nt" data-ui="nt">not yet tested</span></p>
-<p lang="es">En Sideband: Preferencias, Conectividad, activar <em>Connect via RNode</em>; luego Hardware, RNode: los valores del canal, y USB o Bluetooth. Para Bluetooth, poner la placa en modo emparejamiento desde esa pantalla, y emparejarla en los ajustes Bluetooth de Android con el código que muestra la placa. <span class="st nt" data-ui="nt">not yet tested</span></p>
+<p lang="en">In Sideband: Preferences, Connectivity, turn on <em>Connect via RNode</em>; then Hardware, RNode: the channel values, and USB or Bluetooth (<a href="#lora-bt">pairing it</a>). <span class="st nt" data-ui="nt">not yet tested</span></p>
+<p lang="fr">Dans Sideband : Préférences, Connectivité, activer <em>Connect via RNode</em> ; puis Matériel, RNode : les valeurs du canal, et USB ou Bluetooth (<a href="#lora-bt">l'appairer</a>). <span class="st nt" data-ui="nt">not yet tested</span></p>
+<p lang="es">En Sideband: Preferencias, Conectividad, activar <em>Connect via RNode</em>; luego Hardware, RNode: los valores del canal, y USB o Bluetooth (<a href="#lora-bt">emparejarla</a>). <span class="st nt" data-ui="nt">not yet tested</span></p>
 <div class="code"><div class="hd"><span class="file">admin laptop, then the nest</span></div><pre><code># Not yet tested. ---- On the admin laptop, while it has Internet: flash each board once ----
 ./build.sh lora                              # see "Prepare a LoRa board"
 ./build.sh lora tool /dev/ttyACM0 -b         # Bluetooth on (pocket radios used with a phone)
@@ -4407,6 +4407,42 @@ sudo usermod -aG dialout $USER
 <p lang="en">Tried on 2026-12-25 on a laptop, with fake boards: the real installer (rnodeconf 1.6.1) asked its questions for all 48 choices of board and band, and each summary was the right one. The real firmware (1.86, and 1.78 and 1.69 for AVR) was downloaded and checked. A fake board then took an install, an update, a change of band, a refusal and the slower try, a stop half-way, and the page was used in a browser. The writing itself, by esptool, nrfutil or avrdude, was replaced by a stand-in: only a real board can prove it, and the names found over USB.</p>
 <p lang="fr">Essayé le 2026-12-25 sur un portable, avec de fausses cartes : le vrai installateur (rnodeconf 1.6.1) a posé ses questions pour les 48 choix de carte et de bande, et chaque résumé était le bon. Le vrai firmware (1.86, et 1.78 et 1.69 pour l'AVR) a été téléchargé et vérifié. Une fausse carte a ensuite subi une installation, une mise à jour, un changement de bande, un refus et l'essai plus lent, un arrêt au milieu, et la page a été utilisée dans un navigateur. L'écriture elle-même, par esptool, nrfutil ou avrdude, était remplacée par une doublure : seule une vraie carte peut la prouver, ainsi que les noms trouvés par l'USB.</p>
 <p lang="es">Probado el 2026-12-25 en un portátil, con placas falsas: el instalador real (rnodeconf 1.6.1) hizo sus preguntas para las 48 combinaciones de placa y banda, y cada resumen era el correcto. El firmware real (1.86, y 1.78 y 1.69 para AVR) se descargó y se comprobó. Una placa falsa pasó después por una instalación, una actualización, un cambio de banda, un rechazo y el intento más lento, una parada a mitad, y la página se usó en un navegador. La escritura misma, con esptool, nrfutil o avrdude, se reemplazó por un sustituto: solo una placa real puede probarla, igual que los nombres hallados por USB.</p>
+
+<h4 id="lora-bt"><span lang="en">Pair the board with a phone (Bluetooth)</span><span lang="fr">Appairer la carte avec un téléphone (Bluetooth)</span><span lang="es">Emparejar la placa con un teléfono (Bluetooth)</span> <span class="st nt" data-ui="nt">not yet tested</span></h4>
+<p lang="en">For a radio used with a phone, in Columba or Sideband. Written on 2026-12-26, after a phone refused to pair with a Heltec V3. Read in the code of RNode 1.86, Sideband 1.9.2 and Columba.</p>
+<p lang="fr">Pour une radio utilisée avec un téléphone, dans Columba ou Sideband. Écrit le 2026-12-26, après qu'un téléphone a refusé de s'appairer avec une Heltec V3. Lu dans le code de RNode 1.86, de Sideband 1.9.2 et de Columba.</p>
+<p lang="es">Para una radio usada con un teléfono, en Columba o Sideband. Escrito el 2026-12-26, después de que un teléfono no quisiera emparejarse con una Heltec V3. Leído en el código de RNode 1.86, de Sideband 1.9.2 y de Columba.</p>
+<ol lang="en">
+  <li><strong>Turn Bluetooth on for good,</strong> from the laptop (<code>-b</code>, below). A newly written board has it off.</li>
+  <li><strong>Forget the old pairing.</strong> In Android's Bluetooth settings, forget any "RNode" already there: after a new firmware, the old pairing no longer works. Close every other app that uses the board: it takes one phone and one app at a time.</li>
+  <li><strong>Put the board in pairing mode</strong> from the laptop (<code>-p</code>), or hold its user button 6 to 9 seconds, then let go. A 6-digit code shows on its screen, for 35 seconds.</li>
+  <li><strong>Pair from the app,</strong> not from Android's settings, and type the code. In Columba: add an RNode interface, Bluetooth, choose the board, Pair. In Sideband: Hardware, RNode, turn on <em>Connect using Bluetooth</em> and <em>Device requires BLE</em>, then pair there.</li>
+  <li><strong>The board disconnects two seconds after pairing.</strong> That is normal: the app connects again by itself.</li>
+</ol>
+<ol lang="fr">
+  <li><strong>Allumer le Bluetooth pour de bon,</strong> depuis le portable (<code>-b</code>, ci-dessous). Une carte fraîchement écrite l'a éteint.</li>
+  <li><strong>Oublier l'ancien appairage.</strong> Dans les réglages Bluetooth d'Android, oublier tout « RNode » déjà là : après un nouveau firmware, l'ancien appairage ne marche plus. Fermer toute autre app qui utilise la carte : elle prend un téléphone et une app à la fois.</li>
+  <li><strong>Mettre la carte en mode appairage</strong> depuis le portable (<code>-p</code>), ou tenir son bouton utilisateur 6 à 9 secondes, puis lâcher. Un code à 6 chiffres s'affiche sur son écran, pendant 35 secondes.</li>
+  <li><strong>Appairer depuis l'app,</strong> pas depuis les réglages d'Android, et taper le code. Dans Columba : ajouter une interface RNode, Bluetooth, choisir la carte, Pair. Dans Sideband : Matériel, RNode, activer <em>Connect using Bluetooth</em> et <em>Device requires BLE</em>, puis appairer là.</li>
+  <li><strong>La carte se déconnecte deux secondes après l'appairage.</strong> C'est normal : l'app se reconnecte toute seule.</li>
+</ol>
+<ol lang="es">
+  <li><strong>Encender el Bluetooth de forma permanente,</strong> desde el portátil (<code>-b</code>, abajo). Una placa recién escrita lo tiene apagado.</li>
+  <li><strong>Olvidar el emparejamiento antiguo.</strong> En los ajustes Bluetooth de Android, olvidar todo «RNode» que ya esté: tras un firmware nuevo, el emparejamiento antiguo ya no sirve. Cerrar cualquier otra app que use la placa: admite un teléfono y una app a la vez.</li>
+  <li><strong>Poner la placa en modo emparejamiento</strong> desde el portátil (<code>-p</code>), o mantener su botón de usuario de 6 a 9 segundos y soltarlo. Un código de 6 cifras aparece en su pantalla, durante 35 segundos.</li>
+  <li><strong>Emparejar desde la app,</strong> no desde los ajustes de Android, y teclear el código. En Columba: añadir una interfaz RNode, Bluetooth, elegir la placa, Pair. En Sideband: Hardware, RNode, activar <em>Connect using Bluetooth</em> y <em>Device requires BLE</em>, y emparejar ahí.</li>
+  <li><strong>La placa se desconecta dos segundos después de emparejarse.</strong> Es normal: la app se vuelve a conectar sola.</li>
+</ol>
+<p class="note" lang="en">The button does four things, by how long it is held: a short press turns Bluetooth off or on; about 1 to 5 seconds, sleep; 5 to 10 seconds, pairing; more than 10 seconds, a console that stops Bluetooth. When the screen is dark, the first press only wakes it.</p>
+<p class="note" lang="fr">Le bouton fait quatre choses, selon la durée : un appui court éteint ou allume le Bluetooth ; 1 à 5 secondes environ, veille ; 5 à 10 secondes, appairage ; plus de 10 secondes, une console qui arrête le Bluetooth. Quand l'écran est noir, le premier appui ne fait que le réveiller.</p>
+<p class="note" lang="es">El botón hace cuatro cosas, según cuánto se mantenga: una pulsación corta apaga o enciende el Bluetooth; de 1 a 5 segundos más o menos, reposo; de 5 a 10 segundos, emparejamiento; más de 10 segundos, una consola que detiene el Bluetooth. Con la pantalla apagada, la primera pulsación solo la despierta.</p>
+<div class="code"><div class="hd"><span class="file">admin laptop</span></div><pre><code># Not yet tested on a real board. The board on the laptop's USB, on the port that  ./build.sh lora  showed
+./build.sh lora tool /dev/ttyUSB0 -b     # Bluetooth on, also after each restart. Off: -B
+./build.sh lora tool /dev/ttyUSB0 -p     # pairing mode, 35 s: read the 6-digit code on its screen.
+#                                          Pair from the app; once it is done, press Enter here
+
+# Verify: the app shows the RNode connected; the board's screen shows its Bluetooth sign as connected
+# Undo: forget "RNode XXXX" in Android's Bluetooth settings, and -B on the laptop</code></pre></div>
 
 <h3 id="lora-image"><span lang="en">LoRa in the images</span><span lang="fr">Le LoRa dans les images</span><span lang="es">LoRa en las imágenes</span> <span class="st nt" data-ui="nt">not yet tested</span></h3>
 <p lang="en">Decided on 2026-12-19. Not yet tested on a unit: tested on a laptop with a fake RNode board on 2026-12-19. A unit that runs Reticulum (a tree or a nest) takes a LoRa board in a USB port with one more column in <code>profiles.txt</code>: <code>lora=village</code> or <code>lora=flyway</code>, then maybe a comma and the power at the board in dBm (17 when left out). The builder page asks it under the radio power; the menu asks it when the device has a USB port.</p>

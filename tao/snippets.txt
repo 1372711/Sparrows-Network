@@ -731,6 +731,15 @@ sudo usermod -aG dialout $USER
 # Bluetooth on, for a radio used with a phone (its pairing: Sideband's hardware page). Off: -B
 ./build.sh lora tool /dev/ttyUSB0 -b
 
+### lora-bt
+# Not yet tested on a real board. The board on the laptop's USB, on the port that  ./build.sh lora  showed
+./build.sh lora tool /dev/ttyUSB0 -b     # Bluetooth on, also after each restart. Off: -B
+./build.sh lora tool /dev/ttyUSB0 -p     # pairing mode, 35 s: read the 6-digit code on its screen.
+#                                          Pair from the app; once it is done, press Enter here
+
+# Verify: the app shows the RNode connected; the board's screen shows its Bluetooth sign as connected
+# Undo: forget "RNode XXXX" in Android's Bluetooth settings, and -B on the laptop
+
 ### lora-image
 # Not yet tested on a unit. ---- On the admin laptop: the unit's line in profiles.txt, with lora= ----
 #   nest+feeder bcm27xx/bcm2711 rpi-4   17   -   ui  lora=village       # the pocket radios' channel
