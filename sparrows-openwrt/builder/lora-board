@@ -187,33 +187,53 @@ def check_port(dev):
 
 # ---------------------------------------------------------------- the tools
 
-def env():
-    e = dict(os.environ)
+def env(patient=0):
+    e = dict(os.environ, PATIENT=str(patient))
     e.update({"PYTHONPATH": TOOLS, "PYTHONUNBUFFERED": "1", "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
               "PYTHONSAFEPATH": "1", "PATH": TOOLS + "/bin:" + e.get("PATH", "/usr/bin:/bin"), "TERM": "dumb"})
     return e
 
 
+# rnodeconf asks a board once whether it is an RNode, about 3 s after it opens the port, then gives up. A
+# Heltec V3 just written needed longer (seen 2026-12-26): it was left with its firmware and without its
+# model. So it asks up to 8 times (about 30 s). PATIENT: from which question on. 2 for an install, whose
+# first question goes to a board that may not be an RNode at all; 0: never
+START = """import os, sys
+import RNS.Utilities.rnodeconf as r
+if not os.path.isfile(r.RT_PATH): r.extract_recovery_esptool()
+once, asked, first = r.RNode.device_probe, [0], int(os.environ.get("PATIENT", "0"))
+def probe(self):
+    asked[0] += 1
+    for left in range(7 if first and asked[0] >= first else 0, -1, -1):
+        try:
+            return once(self)
+        except OSError:
+            if not left: raise
+            print("The board doesn't answer yet, asking again...", flush=True)
+r.RNode.device_probe = probe
+sys.argv[0] = "rnodeconf"
+r.main()"""
+
+
 def rnodeconf(args):
     # -c, not -m: a new laptop has no esptool yet, so the one inside rnodeconf is put in its place first
-    return [sys.executable, "-c", "import os, sys\nimport RNS.Utilities.rnodeconf as r\n"
-            "if not os.path.isfile(r.RT_PATH): r.extract_recovery_esptool()\n"
-            "sys.argv[0] = 'rnodeconf'\nr.main()"] + args
+    return [sys.executable, "-c", START] + args
 
 
-def run(cmd, timeout):
+def run(cmd, timeout, patient=0):
     """A tool that asks nothing: all it said"""
     try:
-        p = subprocess.run(cmd, env=env(), cwd=TOOLS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        p = subprocess.run(cmd, env=env(patient), cwd=TOOLS, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=timeout)
         return p.stdout.decode("utf-8", "replace")
     except subprocess.TimeoutExpired as e:
         return (e.stdout or b"").decode("utf-8", "replace")
 
 
-def rnode_info(dev):
-    """A board that runs RNode: what it says of itself. None: no RNode answers"""
-    out = run(rnodeconf([dev, "--info"]), 40)
+def rnode_info(dev, patient=0):
+    """A board that runs RNode: what it says of itself. None: no RNode answers. patient=1: it was just
+    written, so it is asked for longer"""
+    out = run(rnodeconf([dev, "--info"]), 60, patient)
     v = re.search(r"Current firmware version: *([0-9.]+)", out)
     if not v:
         return None
@@ -303,7 +323,7 @@ class Installer:
     """rnodeconf --autoinstall, answered by what it asks. A question this program doesn't know: stopped"""
 
     def __init__(self, cmd):
-        self.p = subprocess.Popen(cmd, env=env(), cwd=TOOLS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.p = subprocess.Popen(cmd, env=env(2), cwd=TOOLS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, start_new_session=True)
         self.seen = ""                           # since the last answer
         self.all = ""
@@ -405,7 +425,7 @@ def install(dev, b, band, slow=False):
 
 def why(out):
     """What stopped the installer, from its own words"""
-    for code, words in (("already", "already installed and provisioned"), ("no-net", "Could not download required firmware"),
+    for code, words in (("late", "RNode did not respond"), ("already", "already installed and provisioned"), ("no-net", "Could not download required firmware"),
                         ("no-net", "Failed to retr"), ("no-net", "An error occurred while reading version information"),
                         ("corrupt", "Firmware corrupt"), ("no-avrdude", "\"avrdude\""), ("busy", "Could not open the specified"),
                         ("flash", "Error from flasher"), ("flash", "Error while flashing"), ("newest", "already installed on this device")):
@@ -473,7 +493,7 @@ def flash(dev, bid, bandid, how="install"):
     print("Asking the board again...", flush=True)
     time.sleep(6)
     dev = same_board(p)
-    r = rnode_info(dev)
+    r = rnode_info(dev, 1)
     if not r:
         stop("mute", "the firmware is written, but the board doesn't answer as an RNode")
     if band and how != "update" and r["model"] != band[3]:
