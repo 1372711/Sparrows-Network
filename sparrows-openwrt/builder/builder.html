@@ -576,6 +576,10 @@ var T = {
   "pc-ident": ["Changes saved here are signed “{who}”, public for good once shared on GitHub. Safer: a pseudonym and a no-reply address (handbook, “Staying unnamed”).",
                "Les changements enregistrés ici sont signés « {who} », public pour toujours une fois partagés sur GitHub. Plus sûr : un pseudonyme et une adresse no-reply (manuel, « Rester sans nom »).",
                "Los cambios guardados aquí van firmados «{who}», público para siempre una vez compartidos en GitHub. Más seguro: un seudónimo y una dirección no-reply (manual, «Quedarse sin nombre»)."],
+  checking: ["Checking…", "Vérification…", "Comprobando…"],
+  "checked-at": ["Checked at {h}.", "Vérifié à {h}.", "Comprobado a las {h}."],
+  "checked-images": ["Checked at {h}: {n} image(s) to write.", "Vérifié à {h} : {n} image(s) à écrire.", "Comprobado a las {h}: {n} imagen(es) para escribir."],
+  "checked-lost": ["The builder doesn't answer: is its window still open?", "L'atelier ne répond pas : sa fenêtre est-elle encore ouverte ?", "El taller no responde: ¿sigue abierta su ventana?"],
   "check-again": ["Check again", "Vérifier à nouveau", "Comprobar otra vez"],
   copy: ["Copy", "Copier", "Copiar"],
   copied: ["Copied", "Copié", "Copiado"],
@@ -897,6 +901,29 @@ function setPill(id, cls, text){ var p = $(id); p.className = "st " + cls; p.tex
 function mib(b){ return b >= 1048576 ? (b / 1048576).toFixed(1) + " MiB" : Math.max(1, Math.round(b / 1024)) + " KiB"; }
 function dur(s){ var m = Math.floor(s / 60); return m ? m + " min " + (s % 60) + " s" : s + " s"; }
 function msg(id, text, bad){ var m = $(id); m.textContent = text || ""; m.style.color = bad ? "var(--danger)" : ""; }
+
+// A button that looks again: it says so, then when it looked, even when nothing changed. Without this, a
+// press that found the same things looked like a button that doesn't work (seen 2026-12-26). "say" is the
+// place of the words (else a line under the button); done(h) gives them, else "Checked at"
+function again(btn, work, done, say){
+  if (!say) {
+    say = btn.parentNode.nextElementSibling;
+    if (!say || !say.classList.contains("again")) {
+      say = el("p", { "class": "again small muted", "aria-live": "polite" });
+      btn.parentNode.parentNode.insertBefore(say, btn.parentNode.nextSibling);
+    }
+  }
+  btn.disabled = true;
+  say.style.color = "";
+  say.textContent = t("checking");
+  return work().then(function(){
+    var h = new Date().toLocaleTimeString(lang);
+    say.textContent = done ? done(h) : tf("checked-at", { h: h });
+  }, function(){
+    say.textContent = t("checked-lost");
+    say.style.color = "var(--danger)";
+  }).then(function(){ btn.disabled = false; });
+}
 
 // ------------------------------------------------------------------ the server
 var KEY = location.hash.slice(1);
@@ -1313,7 +1340,8 @@ function renderAppr(){
     me.appendChild(el("p", { text: t("appr-me-norns") }));
     me.appendChild(el("div", { "class": "code" }, [el("code", { text: "python3 -m pip install rns==" + (appr.rns || "1.6.1") + " \"cryptography>=49\"" }), el("button", { type: "button", "data-copy": "", text: t("copy") })]));
     me.appendChild(el("p", { "class": "small muted", text: t("appr-me-pep") }));
-    me.appendChild(el("div", { "class": "actions" }, [el("button", { "class": "btn", type: "button", text: t("check-again"), onclick: loadApprovers })]));
+    me.appendChild(el("div", { "class": "actions" }, [el("button", { "class": "btn", type: "button", text: t("check-again"), onclick: function(e){
+      again(e.currentTarget, loadApprovers, null, $("appr-msg")); } })]));
     return;
   }
   var acts = el("div", { "class": "actions" });
@@ -1339,7 +1367,7 @@ $("appr-add").addEventListener("click", function(){
 $("appr-none").addEventListener("click", function(){ call("/api/approvers-none", {}).then(apprDone); });
 document.addEventListener("click", function(e){
   var b = e.target.closest("[data-act=refresh]");
-  if (b) refresh();
+  if (b) again(b, refresh);
   var o = e.target.closest("[data-open]");
   if (o) call("/api/open", { which: o.dataset.open });
   var c = e.target.closest("[data-copy]");
@@ -1584,10 +1612,14 @@ function sdImages(){
     renderSD();
   });
 }
-$("sd-images-btn").addEventListener("click", sdImages);
+$("sd-images-btn").addEventListener("click", function(){
+  again(this, sdImages, function(h){ return tf("checked-images", { h: h, n: sd.images.length }); });
+});
 $("sd-find").addEventListener("click", function(){
   sd.dev = null; sd.look = null;
-  call("/api/sd-disks", {}).then(function(r){ sd.disks = r.disks || []; sd.searched = true; renderSD(); });
+  again(this, function(){
+    return call("/api/sd-disks", {}).then(function(r){ sd.disks = r.disks || []; sd.searched = true; renderSD(); });
+  });
 });
 $("sd-look").addEventListener("click", function(){
   if (!sd.dev) return;
@@ -1659,11 +1691,13 @@ function renderSD(){
 var lora = { ports: [], boards: [], searched: false, dev: null, look: null, how: null, board: "", band: "", ant: false, job: null };
 $("lora-find").addEventListener("click", function(){
   lora.dev = null; lora.look = null; lora.ant = false;
-  call("/api/lora-ports", {}).then(function(r){
-    if (!r.ok) { alert(refusal(r)); return; }
-    lora.ports = r.ports; lora.boards = r.boards; lora.searched = true;
-    if (r.ports.length === 1) lora.dev = r.ports[0].dev;
-    renderLora();
+  again(this, function(){
+    return call("/api/lora-ports", {}).then(function(r){
+      if (!r.ok) { alert(refusal(r)); return; }
+      lora.ports = r.ports; lora.boards = r.boards; lora.searched = true;
+      if (r.ports.length === 1) lora.dev = r.ports[0].dev;
+      renderLora();
+    });
   });
 });
 $("lora-look").addEventListener("click", function(){
