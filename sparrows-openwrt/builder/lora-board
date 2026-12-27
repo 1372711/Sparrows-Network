@@ -9,7 +9,7 @@ person confirms the model and the band before anything is written.
   lora-board look <port>                  which board is it? (restarts the board, changes nothing on it)
   lora-board boards                       every board and band the installer knows
   lora-board flash <port> <board> <band> [install|update|again]
-                                          install: a new board. update: the newest firmware on an RNode.
+                                          install: a new board. update: the kit's firmware on an RNode.
                                           again: wipe what the board says it is, then install
   lora-board ask                          the same, with questions, in a terminal
   lora-board tool <arguments>             rnodeconf itself, e.g.  tool /dev/ttyACM0 -b  (Bluetooth on)
@@ -20,10 +20,11 @@ What can be known of a board by its USB port:
 - an ESP32 board gives its chip and its flash size, no name: often one model fits, sometimes a few.
 - never the band (433 or 868/915 MHz) of a board without RNode: it is printed on the board or its bag.
 build.sh gives the folder of the tools in SPARROWS_LORA_TOOLS (lora-tools.conf: pinned, checked).
-Status: NOT YET TESTED with a real board. Tried 2026-12-25 on a laptop: rnodeconf 1.6.1 itself, the real
-firmware files, and a fake board.
+Status: on a real Heltec V3 2026-12-26: found, written and verified; the end of an install not seen yet.
+Tried 2026-12-25 and 27 on a laptop: rnodeconf 1.6.1 itself, the real firmware files, and a fake board.
 """
 import glob
+import hashlib
 import os
 import re
 import select
@@ -107,10 +108,7 @@ BOARDS = [
         for p, pn, trx, code in (("boost", "antenna on PA_BOOST", r"PA_BOOST", "fe"),
                                  ("rfo", "antenna on RFO", r"RFO", "ff"))]),
 ]
-# The newest firmware no longer comes for the AVR boards: the last release that has their file
-# (github.com/markqvist/RNode_Firmware/releases, read 2026-12-25)
-LAST = {"rnode_firmware.hex": "1.78", "rnode_firmware_m2560.hex": "1.69"}
-RELEASES = "https://github.com/markqvist/rnode_firmware/releases/"
+CONF = os.path.join(os.path.dirname(os.path.realpath(__file__)), "lora-tools.conf")
 NRF = ["rak4631", "techo", "t114"]
 S3 = ["heltec3", "heltec4", "t3s3", "tbeam-supreme", "tdeck", "xiao-s3"]
 ESP32 = ["lora32v21", "tbeam", "heltec2", "lora32v20", "lora32v10", "rnode", "homebrew"]
@@ -376,8 +374,35 @@ def choice(text, words):
     return hits[0] if len(hits) == 1 else None
 
 
-def release(fw):
-    return ["--fw-version", LAST[fw], "--fw-url", RELEASES] if fw in LAST else []
+def pins():
+    """The firmware files of lora-tools.conf: file -> (version, sha256)"""
+    with open(CONF, encoding="utf-8") as f:
+        return {m.group(3): (m.group(2), m.group(1)) for m in
+                re.finditer(r"(?m)^([0-9a-f]{64})  ([0-9.]+)/(rnode_firmware[a-z0-9_]*\.(?:zip|hex))$", f.read())}
+
+
+def release(fw=None):
+    """The installer's options for the pinned firmware, never the newest it finds (2026-12-27). It checks a
+    file against the sha256 noted beside it in its cache: ours is put there, and --nocheck keeps it from
+    fetching another list. A file already there that isn't the pinned one goes, so it is fetched again"""
+    known = pins()
+    if fw and fw not in known:
+        stop("changed", "no firmware pinned for this board (builder/lora-tools.conf)")
+    for name, (version, sha) in known.items():
+        d = os.path.expanduser("~/.config/rnodeconf/update/" + version)
+        os.makedirs(d, exist_ok=True)
+        try:
+            with open(os.path.join(d, name), "rb") as f:
+                same = hashlib.sha256(f.read()).hexdigest() == sha
+            if not same:
+                os.remove(os.path.join(d, name))
+        except FileNotFoundError:
+            pass
+        with open(os.path.join(d, name + ".version"), "w", encoding="utf-8") as f:
+            f.write(version + " " + sha)
+    # An update of a board whose file one can't tell: the version most files have
+    version = known[fw][0] if fw else max(v for v, _ in known.values())
+    return ["--fw-version", version, "--nocheck"]
 
 
 def asks_nothing(i):
@@ -468,7 +493,7 @@ def flash(dev, bid, bandid, how="install"):
         if not now:
             stop("mute", "no RNode answers on this port")
         fw = [x[4] for b in BOARDS for x in b[3] if x[3] == now["model"] and b[0] != "homebrew"]
-        i = Installer(rnodeconf([dev, "--update"] + (release(fw[0]) if fw else [])))
+        i = Installer(rnodeconf([dev, "--update"] + release(fw[0] if fw else None)))
         i.follow(asks_nothing)
         out = i.all
         code = why(out)
