@@ -742,7 +742,7 @@ sudo usermod -aG dialout $USER
 # Undo: forget "RNode XXXX" in Android's Bluetooth settings, and -B on the laptop
 
 ### lora-image
-# Not yet tested on a unit. ---- On the admin laptop: the unit's line in profiles.txt, with lora= ----
+# Tested 2026-12-26 on a nest, lora=village. ---- On the admin laptop: the unit's line in profiles.txt ----
 #   nest+feeder bcm27xx/bcm2711 rpi-4   17   -   ui  lora=village       # the pocket radios' channel
 #   tree        bcm27xx/bcm2710 rpi-zero-2-w 17 - ui lora=flyway,14     # a link to other villages, 14 dBm
 cat lora.txt                     # the channels, per region; the country in local.conf picks the line
@@ -753,7 +753,10 @@ head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32 > secrets/lor
 
 # ---- On the unit, the board in a USB port ----
 sparrows-lora status             # what it was built for, the board in use, Reticulum's interface
-logread -e sparrows-lora         # "LoRa board on /dev/ttyACM0 (firmware 1.82, ESP32): village, ..."
+logread -e sparrows-lora         # "LoRa board on /dev/ttyACM0 (firmware 1.86, ESP32): village, ..."
+#                                  since 2026-12-27 it ends with "Its Bluetooth and Wi-Fi are off"
+# An image made before that: the board on the laptop first, its Bluetooth off by hand
+./build.sh lora tool /dev/ttyUSB0 -B
 rns status                       # "Sparrows LoRa" Up, its airtime and channel load
 ls -l /var/run/sparrows/lora     # -> /dev/ttyACM0, a port that belongs to rns (rnsd's user)
 # A board on a unit built without lora=, or a second board: logged, never sent from
