@@ -497,7 +497,7 @@ firstboot && reboot
 # Accept tested on a nest and a tree (2026-11-28, again 2026-12-05). Reject and erase: on a laptop only.
 # Post-quantum (2026-12-08): tried on a laptop only, NOT YET TESTED on a unit.
 # ---- Each approver, once, on the laptop or phone (Termux) they will answer from ----
-python3 -m pip install rns==1.6.1 "cryptography>=49"   # Reticulum as on the units; cryptography 49+: ML-KEM
+python3 -m pip install rns==1.6.2 "cryptography>=49"   # Reticulum as on the units; cryptography 49+: ML-KEM
 cp sparrows-openwrt/approver/sparrows-approve ~/ && chmod +x ~/sparrows-approve
 ~/sparrows-approve id                        # prints your line: give all of it to the admin
 #   <128 hex characters> pq1:<1664 characters>   (no pq1: part: cryptography older than 49, see what it says)
@@ -601,7 +601,7 @@ reboot                                   # lxmd and nomadnet start fresh in /etc
 # Undo: put back the app's own config file (keep a copy before you change it).
 ### rns-relay
 # A computer that stays on, on the village (Linux, Windows, macOS; Python 3). Not yet tested.
-python3 -m pip install rns==1.6.1            # the version the units run (Windows: py -m pip install ...)
+python3 -m pip install rns==1.6.2            # the version the units run (Windows: py -m pip install ...)
 rnsd                                         # once, then Ctrl-C: it makes ~/.reticulum/config
 # In ~/.reticulum/config: the interfaces of "An app that asks for a config file", and in [reticulum]:
 #   enable_transport = Yes                   # this is what makes it a relay

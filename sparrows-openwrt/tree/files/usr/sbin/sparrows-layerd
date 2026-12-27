@@ -27,6 +27,7 @@
 # that is local Wi-Fi, so they take whole layers there.
 # Runs as user rns, through the unit's rnsd (shared instance), like lxmd and nomadnet.
 # Status: NOT YET TESTED on a unit. Tried on 2026-12-08 on a laptop with Reticulum 1.6.1: see the Tao.
+# With 1.6.2 (2026-12-27): it starts, announces and answers /index.
 import hashlib, os, random, re, subprocess, sys, threading, time, zlib
 
 sys.path.insert(0, "/usr/lib/sparrows/python")

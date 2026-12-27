@@ -1339,7 +1339,7 @@ function renderAppr(){
   } else if (mine === "unknown") me.appendChild(el("p", { text: t("appr-me-unknown") }));
   if (appr.tool === "no-rns") {
     me.appendChild(el("p", { text: t("appr-me-norns") }));
-    me.appendChild(el("div", { "class": "code" }, [el("code", { text: "python3 -m pip install rns==" + (appr.rns || "1.6.1") + " \"cryptography>=49\"" }), el("button", { type: "button", "data-copy": "", text: t("copy") })]));
+    me.appendChild(el("div", { "class": "code" }, [el("code", { text: "python3 -m pip install rns==" + (appr.rns || "1.6.2") + " \"cryptography>=49\"" }), el("button", { type: "button", "data-copy": "", text: t("copy") })]));
     me.appendChild(el("p", { "class": "small muted", text: t("appr-me-pep") }));
     me.appendChild(el("div", { "class": "actions" }, [el("button", { "class": "btn", type: "button", text: t("check-again"), onclick: function(e){
       again(e.currentTarget, loadApprovers, null, $("appr-msg")); } })]));
