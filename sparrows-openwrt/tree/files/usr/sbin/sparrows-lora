@@ -10,7 +10,9 @@
 #   sparrows-lora gone <port>   (root, the hotplug) a port went away
 # One board per unit for now; a board on a unit built without lora= is logged, never used (decided
 # 2026-12-19). Unplugged and plugged back: rnsd tries the port again every 5 s by itself, no restart.
-# Status: NOT YET TESTED on a unit. Tested 2026-12-19 on a laptop, with a fake RNode on a pseudo-terminal.
+# The board this unit takes has its Bluetooth and Wi-Fi switched off (lora-probe --usb-only, 2026-12-27):
+# left on, any passer-by's phone could cut the unit off from its radio. Any other board is left as it is.
+# Status: tested 2026-12-26 on a nest (Pi 4, Heltec V3). Bluetooth off: on a laptop with a fake RNode only.
 
 R=${SPARROWS_LORA_ROOT:-}                  # tests only: a folder that stands for /
 OWNER=${SPARROWS_LORA_OWNER:-rns}          # rnsd's user: the port must be its own to open
@@ -99,7 +101,7 @@ set_block() {
 }
 
 scan() {
-	local MODE="${1:-plug}" USED D INFO RC B CHANGED=0
+	local MODE="${1:-plug}" USED D INFO RC B CHANGED=0 OPT
 	[ -f "$CONF" ] || return 0
 	id "$OWNER" >/dev/null 2>&1 || return 0   # the first boot makes rnsd's user; rnsd's start scans then
 	mkdir -p "$RUN"
@@ -114,7 +116,8 @@ scan() {
 			continue
 		fi
 		! grep -qxF "$D" "$NOT" 2>/dev/null || continue
-		INFO=$(/usr/bin/python3 "$PROBE" "$D" 2>/dev/null); RC=$?
+		if [ -n "$LORA" ] && [ -z "$USED" ]; then OPT=--usb-only; else OPT=''; fi
+		INFO=$(/usr/bin/python3 "$PROBE" ${OPT:+"$OPT"} "$D" 2>/dev/null); RC=$?
 		case "$RC" in
 			0)  if [ -z "$LORA" ]; then
 					log "an RNode board on ${D#"$R"} ($INFO), but this unit was built without a LoRa use: it stays off the air. To use it: lora= on this unit's line of profiles.txt, then a new image (Sparrows Tao, LoRa)"
@@ -124,7 +127,7 @@ scan() {
 					chown "$OWNER" "$D" && chmod 600 "$D"
 					ln -sfn "$D" "$LINK"
 					USED=$D
-					log "LoRa board on ${D#"$R"} ($INFO): $LORA, $LORA_FREQ Hz, $LORA_BW Hz wide, SF$LORA_SF, $LORA_TX dBm"
+					log "LoRa board on ${D#"$R"} ($INFO): $LORA, $LORA_FREQ Hz, $LORA_BW Hz wide, SF$LORA_SF, $LORA_TX dBm. Its Bluetooth and Wi-Fi are off"
 				fi ;;
 			1)  echo "$D" >> "$NOT" ;;          # not an RNode: a GPS, a console cable...
 			*)  log "could not ask the board on ${D#"$R"} (lora-probe ended with $RC: python3-pyserial missing?)" ;;

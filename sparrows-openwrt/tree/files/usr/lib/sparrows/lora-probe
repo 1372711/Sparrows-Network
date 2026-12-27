@@ -1,11 +1,17 @@
 #!/usr/bin/python3
 # Sparrows-Network: is the board on this USB serial port an RNode (LoRa with Reticulum's firmware)?
 # It asks the way Reticulum's RNode interface does at start (KISS: detect, firmware version, platform)
-# and changes nothing on the board. An RNode: prints "firmware 1.82, ESP32" and exits 0. Anything else
+# and, without --usb-only, changes nothing on the board. An RNode: prints "firmware 1.82, ESP32" and exits 0. Anything else
 # (a GPS, a console cable, an Arduino): exits 1. Opening the port may restart an ESP32 board, as
 # Reticulum's own start does.
-# Usage: lora-probe /dev/ttyACM0     (run as root by /usr/sbin/sparrows-lora)
-# Status: tested 2026-12-19 against a fake RNode on a pseudo-terminal only, NOT YET on a real board.
+# --usb-only: an RNode also gets its Bluetooth and its Wi-Fi switched off, for good (it keeps that in its
+# memory). For the board this unit uses. With them on, anyone in radio reach of the board can cut it off:
+# RNode takes any Bluetooth connection, before any pairing, as its one user, and is then deaf and mute on
+# its USB port (read in firmware 1.86, Bluetooth.h and Utilities.h, 2026-12-27). To use the board with a
+# phone again: ./build.sh lora tool <port> -b on the laptop (Sparrows Tao, "Prepare a LoRa board")
+# Usage: lora-probe [--usb-only] /dev/ttyACM0     (run as root by /usr/sbin/sparrows-lora)
+# Status: tested 2026-12-26 on a real nest with a Heltec V3, without --usb-only. --usb-only: against a
+# fake RNode on a pseudo-terminal (2026-12-27), NOT YET on a real board.
 import sys
 import time
 
@@ -18,10 +24,13 @@ except ImportError:
 FEND, FESC, TFEND, TFESC = 0xC0, 0xDB, 0xDC, 0xDD
 CMD_DETECT, DETECT_REQ, DETECT_RESP = 0x08, 0x73, 0x46
 CMD_FW_VERSION, CMD_PLATFORM, CMD_MCU = 0x50, 0x48, 0x49
+CMD_BT_CTRL, CMD_WIFI_MODE = 0x46, 0x6A
 PLATFORMS = {0x90: "AVR", 0x80: "ESP32", 0x70: "nRF52"}
 # The same bytes as RNS.Interfaces.RNodeInterface.detect()
 ASK = bytes([FEND, CMD_DETECT, DETECT_REQ, FEND, CMD_FW_VERSION, 0x00, FEND, CMD_PLATFORM, 0x00,
              FEND, CMD_MCU, 0x00, FEND])
+# What rnodeconf sends for --bluetooth-off and --wifi off. A board without one or the other ignores it
+USB_ONLY = bytes([FEND, CMD_BT_CTRL, 0x00, FEND, FEND, CMD_WIFI_MODE, 0x00, FEND])
 
 
 def frames(data):
@@ -43,11 +52,15 @@ def frames(data):
 
 
 def main():
-    if len(sys.argv) != 2:
-        print("Usage: lora-probe /dev/ttyACM0", file=sys.stderr)
+    args = sys.argv[1:]
+    usb_only = args[:1] == ["--usb-only"]
+    if usb_only:
+        args = args[1:]
+    if len(args) != 1:
+        print("Usage: lora-probe [--usb-only] /dev/ttyACM0", file=sys.stderr)
         return 2
     try:
-        port = serial.Serial(port=sys.argv[1], baudrate=115200, timeout=0, xonxoff=False,
+        port = serial.Serial(port=args[0], baudrate=115200, timeout=0, xonxoff=False,
                              rtscts=False, dsrdtr=False)
     except Exception:
         return 1
@@ -68,6 +81,10 @@ def main():
                 elif f[0] == CMD_PLATFORM and len(f) >= 2:
                     platform = PLATFORMS.get(f[1], "platform 0x%02x" % f[1])
             time.sleep(0.05)
+        if usb_only and bytes([CMD_DETECT, DETECT_RESP]) in frames(seen):
+            port.write(USB_ONLY)
+            port.flush()
+            time.sleep(0.5)               # it writes that in its memory before the port closes
     except Exception:
         return 1
     finally:
