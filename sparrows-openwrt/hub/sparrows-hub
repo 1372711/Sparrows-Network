@@ -16,8 +16,8 @@
 # The VPS's own firewall is left as it is: if it has one, open that UDP port, and Reticulum's TCP port
 # on the tunnel only (install says how).
 # Status: 2026-12-20 on a VPS: steps 1 to 3 ran, the tunnel failed (IPv6 off there); fixed the same day
-# (IPv6 on for the tunnel alone), not yet tested there again. Tried 2026-12-20 in a Debian container, with WireGuard and systemd
-# stood in for.
+# (IPv6 on for the tunnel alone). 2026-12-28 on a VPS: installed, a nest's tunnel
+# up. Reticulum through it: not yet tested.
 
 set -euo pipefail
 

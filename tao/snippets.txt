@@ -841,8 +841,8 @@ docker ps --format "{{.Names}} {{.Ports}}"   # sparrows-builder 127.0.0.1:8471->
 docker image rm sparrows-builder
 docker volume rm sparrows-work
 ### uplink-hub
-# The hub, on a Debian or Ubuntu VPS with systemd, as root (or sudo before each). 2026-12-20, on a VPS:
-# steps 1 to 3 ran, the tunnel failed (IPv6 off there); fixed the same day, not yet tested there again.
+# The hub, on a Debian or Ubuntu VPS with systemd, as root (or sudo before each).
+# 2026-12-28, on a VPS: installed, and a nest's tunnel got its handshake. Reticulum through it: not yet tested
 # The kit on the VPS: git, or the archive a nest offers (kit/sparrows-kit.tar.gz) copied over
 git clone https://github.com/1372711/Sparrows-Network sparrows && cd sparrows/sparrows-openwrt
 ./hub/sparrows-hub install                  # WireGuard on UDP 51820 (or: install <port>), then Reticulum
@@ -883,7 +883,10 @@ git pull && ./hub/sparrows-hub install
 # on the laptop follows:  mv secrets/home/nest-feeder-xxxx.key secrets/home/nest-uplink-xxxx.key
 
 # 2. On the nest, as root, over SSH from the village (its radio no longer serves Sparrows)
+#   The name exactly as the box sends it: accents, capitals and spaces count. To see it (busy? again):
+iw dev wup scan | grep -E 'SSID:|primary channel|Authentication suites'   # \xc3... = an accented letter
 sparrows-uplink wifi 'The home Wi-Fi'       # asks its password twice. A box that only speaks WPA3: add  wpa3
+#   WPA2 tested 2026-12-28 (Pi 4). wpa3 not yet tested: if it doesn't link, set the box to WPA2/WPA3
 sparrows-uplink hub 203.0.113.7 51820 <hub key> fdxx:xxxx:xxxx:1     # the line sparrows-hub printed
 #   It prints this nest's key: on the VPS,  ./hub/sparrows-hub add <that key>
 sparrows-uplink key                         # that key again, and the nest's address in the tunnel
@@ -896,7 +899,7 @@ sparrows-name 'Reticulum_Node' alone        # or without alone:  "Reticulum_Node
 sparrows-uplink off
 # Back to a nest without an uplink: its earlier line of profiles.txt, and a new image
 ### uplink-check
-# On the nest. Not yet tested on a unit
+# On the nest. 2026-12-28, on a Pi 4: home Wi-Fi linked, tunnel up. The rest: not yet tested
 sparrows-uplink status                      # filter loaded; home Wi-Fi linked, IPv4; tunnel: last
                                             # handshake under 3 minutes; Reticulum's link in its config
 rns status                                  # "Sparrows hub": Up. "Sparrows" (the village): Up
