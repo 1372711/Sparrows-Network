@@ -881,9 +881,9 @@ sed -i 's/= boundary$/= roaming/' $C
 grep -q ingress_control $C || sed -i 's/^    mode = gateway$/&\n    ingress_control = no/' $C
 systemctl restart sparrows-hub              # then, on the tree or nest: /etc/init.d/nomadnet restart
 # The traffic through the nest's home box: a hub installed before 2026-12-28 has no limit on the world's
-# chatter (5 to 10 GB a month). With these two, about 2: estimated from a laptop test, not yet measured
+# announces. 0.04 = about 2 a second, 5 GB a month by estimate (laptop test), not yet measured. 0.01 = a quarter
 C=/var/lib/sparrows-hub/reticulum/config
-grep -q announce_cap $C || sed -i 's/^    ingress_control = no$/&\n    announce_cap = 0.01\n    ec_pr_freq = 0.1/' $C
+sed -i '/^    announce_cap = /d; /^    ec_pr_freq = /d; s/^    ingress_control = no$/&\n    announce_cap = 0.04/' $C
 systemctl restart sparrows-hub
 #   Measure, on the nest, when nobody uses the link: 10 minutes, then the GB a month at that pace
 t() { wg show wgup transfer | awk '{ printf "%.0f", $2 + $3 }'; }
