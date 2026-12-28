@@ -881,6 +881,7 @@ sed -i 's/= boundary$/= roaming/' $C
 grep -q ingress_control $C || sed -i 's/^    mode = gateway$/&\n    ingress_control = no/' $C
 systemctl restart sparrows-hub              # then, on the tree or nest: /etc/init.d/nomadnet restart
 # A new kit (a new Reticulum version): install again; the tunnel, the nests and the config stay
+# (decided 2026-12-28). A change the config needs is typed by hand: the commands are above
 git pull && ./hub/sparrows-hub install
 
 # Undo: stop it and remove what install made (asks first). The nests' uplinks then wait, harmless
