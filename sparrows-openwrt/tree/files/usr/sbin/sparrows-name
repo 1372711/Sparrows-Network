@@ -42,7 +42,7 @@ restart() {
 case "${1:-}" in
 	'')
 		echo "Announced as: $(now)"
-		if [ ! -s "$F" ]; then echo "Set by: nobody (the standard name). Change it: sparrows-name \"<name>\" [alone]"
+		if [ ! -s "$F" ]; then echo "Set by: nobody (the standard name). Change it: sparrows-name \"<name>\"   or, without the unit's name:  sparrows-name \"<name>\" alone"
 		elif [ "$(sed -n 2p "$F" | tr -d '\r ')" = alone ]; then echo "Set by: $F, your name alone"
 		else echo "Set by: $F, your name then the unit's"; fi ;;
 	default)
@@ -57,7 +57,7 @@ case "${1:-}" in
 		case "${2:-}" in
 			'') A='' ;;
 			alone) A=alone ;;
-			*) die "After the name: nothing, or alone. Nothing changed." ;;
+			*) die "After the name: nothing, or the word alone (small letters, no brackets). Nothing changed." ;;
 		esac
 		# own/ may have been made by root (scp): it becomes rns's first
 		[ -n "$R" ] || [ ! -d "$D/own" ] || /usr/lib/sparrows/rns-user give "$D/own"

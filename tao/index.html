@@ -2979,6 +2979,13 @@ C=/var/lib/sparrows-hub/reticulum/config
 sed -i 's/= boundary$/= roaming/' $C
 grep -q ingress_control $C || sed -i 's/^    mode = gateway$/&amp;\n    ingress_control = no/' $C
 systemctl restart sparrows-hub              # then, on the tree or nest: /etc/init.d/nomadnet restart
+# Take the village back from the world, on the VPS. Not yet tested there
+#   Hide it: it still sees the world, the world no longer sees it or finds a path to it, so nobody outside
+#   can write to it first or answer later. Tried on a laptop. Undo: the two words the other way round
+sed -i 's/= roaming$/= access_point/' /var/lib/sparrows-hub/reticulum/config &amp;&amp; systemctl restart sparrows-hub
+#   Cut it: nothing passes any more, either way. Undo: add &lt;the same key&gt;. For good: sparrows-uplink off, on the nest
+./hub/sparrows-hub remove &lt;nest key&gt;
+#   What the world already heard (names, addresses) stays in its lists until it expires there
 # A new kit (a new Reticulum version): install again; the tunnel, the nests and the config stay
 # (decided 2026-12-28). A change the config needs is typed by hand: the commands are above
 git pull &amp;&amp; ./hub/sparrows-hub install
