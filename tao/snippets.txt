@@ -842,7 +842,8 @@ docker image rm sparrows-builder
 docker volume rm sparrows-work
 ### uplink-hub
 # The hub, on a Debian or Ubuntu VPS with systemd, as root (or sudo before each).
-# 2026-12-28, on a VPS: installed, and a nest's tunnel and Reticulum's link through it up. The world: not yet tested
+# 2026-12-28, on a VPS: installed, and a nest's tunnel and Reticulum's link through it up; 12 links to
+# the world up in 3 minutes. Nodes from outside seen on a phone in the village: not yet tested
 # The kit on the VPS: git, or the archive a nest offers (kit/sparrows-kit.tar.gz) copied over
 git clone https://github.com/1372711/Sparrows-Network sparrows && cd sparrows/sparrows-openwrt
 ./hub/sparrows-hub install                  # WireGuard on UDP 51820 (or: install <port>), then Reticulum

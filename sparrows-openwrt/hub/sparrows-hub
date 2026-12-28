@@ -17,7 +17,8 @@
 # on the tunnel only (install says how).
 # Status: 2026-12-20 on a VPS: steps 1 to 3 ran, the tunnel failed (IPv6 off there); fixed the same day
 # (IPv6 on for the tunnel alone). 2026-12-28 on a VPS: installed, a nest's tunnel
-# up, and Reticulum's link through it. The links to the world: not yet tested.
+# up, and Reticulum's link through it. The same day: 12 links to
+# the world up in 3 minutes, 9 of them discovered.
 
 set -euo pipefail
 
@@ -186,8 +187,8 @@ rns_config() {
     mode = gateway
 
   # The first doors to the public network, each run by someone else: used until all 12 links above are
-  # up (bootstrap_only), and again if they all go. Seen alive on rmap.world 2026-12-28; not yet tested
-  # from a hub. One is gone? Another from rmap.world (Reticulum's own, in Amsterdam, was closed)
+  # up (bootstrap_only), and again if they all go. All four reached from a hub on
+  # 2026-12-28. One is gone? Another from rmap.world (Reticulum's own, in Amsterdam, was closed)
   [[Bootstrap]]
     type = TCPClientInterface
     enabled = yes
@@ -212,7 +213,7 @@ rns_config() {
   [[Bootstrap 4]]
     type = TCPClientInterface
     enabled = yes
-    target_host = rns.kaedon.net
+    target_host = rns.radical.computer
     target_port = 4242
     mode = boundary
     bootstrap_only = yes
@@ -386,9 +387,9 @@ cmd_status() {
 	cmd_list | sed 's/^/  /'
 	ufw_ipv6
 	say "Reticulum (sparrows-hub): $(systemctl is-active sparrows-hub 2>/dev/null || true)"
-	rnstool rnstatus 2>/dev/null | sed 's/^/  /' || say "  (rnstatus could not reach rnsd: journalctl -u sparrows-hub, and $RNSDIR/logfile)"
+	rnstool rnstatus 2>/dev/null | sed -e '/^\[.*\] \[Warning\]/d' -e 's/^/  /' || say "  (rnstatus could not reach rnsd: journalctl -u sparrows-hub, and $RNSDIR/logfile)"
 	say "Public entry points discovered (rnstatus -d):"
-	rnstool rnstatus -d 2>/dev/null | sed 's/^/  /' || true
+	rnstool rnstatus -d 2>/dev/null | sed -e '/^\[.*\] \[Warning\]/d' -e 's/^/  /' || true
 }
 
 cmd_uninstall() {
