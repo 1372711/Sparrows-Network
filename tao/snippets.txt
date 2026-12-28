@@ -867,11 +867,11 @@ ufw status numbered                         # check: 51820/udp, and 4242/tcp (v6
 ./hub/sparrows-hub list                     # the nests, and their last handshake
 ./hub/sparrows-hub status                   # services, tunnel, Reticulum's links, entry points found
 ./hub/sparrows-hub remove <nest key>        # shut a nest out (lost, stolen, made again)
-# Its Reticulum config, kept by a new install: how many links to the world (5), the first entry point
+# Its Reticulum config, kept by a new install: how many links to the world (12 at most), the first entry points
 nano /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
-#   status says "Bootstrap ... Down" and no entry point discovered: its first entry point is gone. Another
-#   one from rmap.world (tab "Services", or a node of the map). A hub installed before 2026-12-28 has a dead one:
-sed -i 's/amsterdam.connect.reticulum.network/rmap.world/; s/target_port = 4251/target_port = 4242/' \
+#   status says "Bootstrap ... Down" and no entry point discovered: that first entry point is gone.
+#   Another one from rmap.world (tab "Services", or a node of the map). A hub installed before 2026-12-28 has a dead one:
+sed -i 's/amsterdam.connect.reticulum.network/rmap.world/; s/target_port = 4251/target_port = 4242/; s/^\( *autoconnect_discovered_interfaces\) = .*/\1 = 12/' \
     /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
 # A new kit (a new Reticulum version): install again; the tunnel, the nests and the config stay
 git pull && ./hub/sparrows-hub install
