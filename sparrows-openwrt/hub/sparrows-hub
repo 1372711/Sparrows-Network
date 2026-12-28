@@ -124,6 +124,18 @@ the same, by hand:  sudo wg-quick up $WGIF"
 	say "   the tunnel is up: $WGIF, $PREFIX::1, UDP port $PORT"
 }
 
+# ufw with IPV6=no drops all IPv6 except on the loopback, the tunnel's inside included: the nest gets its
+# handshake (IPv4 outside) but never reaches Reticulum (seen 2026-12-28 on a VPS). Said, never changed here
+ufw_ipv6() {
+	grep -qi '^ENABLED=yes' "$R/etc/ufw/ufw.conf" 2>/dev/null || return 0
+	! grep -qiE "^IPV6=[\"']?yes" "$R/etc/default/ufw" 2>/dev/null || return 0
+	say "ATTENTION: ufw is on with IPV6=no: it blocks all IPv6, and the tunnel's addresses are IPv6. The nests"
+	say "would get a handshake but never reach Reticulum. Let ufw filter IPv6 by its rules, then add the rule again:"
+	say "    sed -i 's/^IPV6=.*/IPV6=yes/' /etc/default/ufw && ufw reload"
+	say "    ufw allow in on $WGIF to any port $HUBPORT proto tcp"
+	say "Check: ufw status shows a line  $HUBPORT/tcp (v6) on $WGIF"
+}
+
 # ---------------------------------------------------------------- install
 wheel() {      # Reticulum's wheel, as the units pin it: version and sha256 from tree/role.conf
 	local H U F
@@ -275,6 +287,7 @@ cmd_install() {
 	say "    ufw allow $PORT/udp && ufw allow in on $WGIF to any port $HUBPORT proto tcp"
 	say "With nftables, in the input chain:"
 	say "    udp dport $PORT accept   and   iifname \"$WGIF\" tcp dport $HUBPORT accept"
+	ufw_ipv6
 	say "Then on each nest, as root:"
 	cmd_line
 }
@@ -349,6 +362,7 @@ cmd_status() {
 	need_root status; load
 	say "Tunnel ($WGIF, UDP $PORT): $(systemctl is-active "wg-quick@$WGIF" 2>/dev/null || true)"
 	cmd_list | sed 's/^/  /'
+	ufw_ipv6
 	say "Reticulum (sparrows-hub): $(systemctl is-active sparrows-hub 2>/dev/null || true)"
 	rnstool rnstatus 2>/dev/null | sed 's/^/  /' || say "  (rnstatus could not reach rnsd: journalctl -u sparrows-hub, and $RNSDIR/logfile)"
 	say "Public entry points discovered (rnstatus -d):"

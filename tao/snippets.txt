@@ -852,7 +852,14 @@ sysctl net.ipv6.conf.default.disable_ipv6   # 1 = IPv6 off on this VPS: fine, th
 ./hub/sparrows-hub install 51821            # UDP 51820 taken by something else: another port (nests: a new line)
 #   It ends with the line to type on the nest:
 #   sparrows-uplink hub <the VPS's address> 51820 <the hub's key> <the tunnel's prefix>
-# A firewall on the VPS: let in that UDP port, and TCP 4242 on the tunnel only (install says how)
+# A firewall on the VPS: let in that UDP port, and TCP 4242 on the tunnel only. With ufw:
+ufw status verbose                          # inactive = nothing to open
+grep ^IPV6 /etc/default/ufw                 # must be yes: with no, ufw blocks the inside of the tunnel (IPv6)
+sed -i 's/^IPV6=.*/IPV6=yes/' /etc/default/ufw && ufw reload     # if it was no. Undo: no, and reload
+ufw allow 51820/udp && ufw allow in on wg-sparrows to any port 4242 proto tcp
+ufw status numbered                         # check: 51820/udp, and 4242/tcp (v6) on wg-sparrows
+# Undo: ufw delete allow 51820/udp ; ufw delete allow in on wg-sparrows to any port 4242 proto tcp
+#   These ufw commands: rules accepted on a VPS 2026-12-28; a nest through them not yet tested
 
 # Later, from the kit again
 ./hub/sparrows-hub line                     # the line for a nest, again
