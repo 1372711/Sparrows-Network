@@ -170,7 +170,9 @@ rns_config() {
   # relay with a fast line: lower it if the VPS or its traffic allowance suffers
   discover_interfaces = Yes
   autoconnect_discovered_interfaces = 12
-  autoconnect_interface_mode = boundary
+  # roaming: the hub sends the world the villages' announces only, not the world's own back to it. Sent
+  # back, they drown the villages': the nodes out there drop what comes too fast (2026-12-28)
+  autoconnect_interface_mode = roaming
 
 [logging]
   loglevel = 2                    # errors only: the hub remembers as little as possible
@@ -185,6 +187,9 @@ rns_config() {
     listen_ip = $PREFIX::1
     listen_port = $HUBPORT
     mode = gateway
+    # A nest sends back much of what it hears: Reticulum would take it for a flood, and hold the
+    # village's own announces (2026-12-28). Only our nests' keys reach this address
+    ingress_control = no
 
   # The first doors to the public network, each run by someone else: used until all 12 links above are
   # up (bootstrap_only), and again if they all go. All four reached from a hub on
@@ -194,28 +199,28 @@ rns_config() {
     enabled = yes
     target_host = rmap.world
     target_port = 4242
-    mode = boundary
+    mode = roaming
     bootstrap_only = yes
   [[Bootstrap 2]]
     type = TCPClientInterface
     enabled = yes
     target_host = reticulum.hispagatos.org
     target_port = 4242
-    mode = boundary
+    mode = roaming
     bootstrap_only = yes
   [[Bootstrap 3]]
     type = TCPClientInterface
     enabled = yes
     target_host = rns.faultline.dev
     target_port = 4242
-    mode = boundary
+    mode = roaming
     bootstrap_only = yes
   [[Bootstrap 4]]
     type = TCPClientInterface
     enabled = yes
     target_host = rns.radical.computer
     target_port = 4242
-    mode = boundary
+    mode = roaming
     bootstrap_only = yes
 EOF
 }

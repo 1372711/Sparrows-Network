@@ -843,7 +843,7 @@ docker volume rm sparrows-work
 ### uplink-hub
 # The hub, on a Debian or Ubuntu VPS with systemd, as root (or sudo before each).
 # 2026-12-28, on a VPS: installed, and a nest's tunnel and Reticulum's link through it up; 12 links to
-# the world up in 3 minutes. Nodes from outside seen on a phone in the village: not yet tested
+# the world up in 3 minutes. Nodes from outside seen on a phone in the village. The village seen outside: not yet tested
 # The kit on the VPS: git, or the archive a nest offers (kit/sparrows-kit.tar.gz) copied over
 git clone https://github.com/1372711/Sparrows-Network sparrows && cd sparrows/sparrows-openwrt
 ./hub/sparrows-hub install                  # WireGuard on UDP 51820 (or: install <port>), then Reticulum
@@ -874,6 +874,12 @@ nano /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
 #   Another one from rmap.world (tab "Services", or a node of the map). A hub installed before 2026-12-28 has a dead one:
 sed -i 's/amsterdam.connect.reticulum.network/rmap.world/; s/target_port = 4251/target_port = 4242/; s/^\( *autoconnect_discovered_interfaces\) = .*/\1 = 12/' \
     /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
+#   The world doesn't see the village (its page node not found by name on rmap.world, "Full list")? A hub
+#   installed before 2026-12-28 drowns the village's announces. Tried on a laptop, not yet on a VPS:
+C=/var/lib/sparrows-hub/reticulum/config
+sed -i 's/= boundary$/= roaming/' $C
+grep -q ingress_control $C || sed -i 's/^    mode = gateway$/&\n    ingress_control = no/' $C
+systemctl restart sparrows-hub              # then, on the tree or nest: /etc/init.d/nomadnet restart
 # A new kit (a new Reticulum version): install again; the tunnel, the nests and the config stay
 git pull && ./hub/sparrows-hub install
 
