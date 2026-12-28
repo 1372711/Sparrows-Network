@@ -190,6 +190,11 @@ rns_config() {
     # A nest sends back much of what it hears: Reticulum would take it for a flood, and hold the
     # village's own announces (2026-12-28). Only our nests' keys reach this address
     ingress_control = no
+    # A nest is behind somebody's home box: the world's chatter would cost it 5 to 10 GB a month. With
+    # these two, about 2 (estimated 2026-12-28 from a laptop test): one announce every 2 seconds, the
+    # nearest nodes first, and few path requests. Messages, pages and files are not limited
+    announce_cap = 0.01
+    ec_pr_freq = 0.1
 
   # The first doors to the public network, each run by someone else: used until all 12 links above are
   # up (bootstrap_only), and again if they all go. All four reached from a hub on
