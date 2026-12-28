@@ -2,5 +2,6 @@ build/
 secrets/
 keys/
 local.conf
+profiles.local.txt*
 __pycache__/
 *.pyc

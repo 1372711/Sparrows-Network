@@ -2,6 +2,8 @@
 # Build the Sparrows-Network OpenWrt images with the OpenWrt Image Builder.
 # One image per role and device: the same image goes on every unit of that role.
 # What each port and radio does comes from the role (uses.txt), or from a manual line (profiles.txt).
+# Your own lines and powers go in profiles.local.txt, never in git: a line there takes the place of the
+# one for the same role and device in profiles.txt, or is added to the list (2026-12-28).
 # Runs on an x86_64 Debian or Ubuntu laptop (other distributions: not supported for now). Needs: wget, zstd, make, gcc, python3, perl, rsync (see OpenWrt IB docs), gpgv.
 #
 # Usage: ./build.sh              -> on a desktop: the builder page, in the browser (English, French, Spanish)
@@ -18,7 +20,7 @@
 #        ./build.sh uses         -> what each port and radio of every line will do, nothing built
 #        ./build.sh find <words> -> search OpenWrt's list of every device for a model (needs Internet)
 #        ./build.sh add <role> <target> <profile> <tx2> <tx5> <ui|-> [uses=...]
-#                                -> check a device line and add it to profiles.txt, "not yet tested"
+#                                -> check a device line and add it to profiles.local.txt, "not yet tested"
 #        ./build.sh api <...>    -> for the builder page only: answers made for a program, not a person
 #        VER=25.12.x ./build.sh  -> another 25.12 release
 #        UI=1 ./build.sh all     -> with the web interface (LuCI), only where profiles.txt says "ui"
@@ -75,7 +77,7 @@
 # picked at once), can change the release, can turn the web interface on or off, and can add a new
 # device: it searches the Image Builder for the model, asks the role (or the uses of each interface,
 # in manual mode), the radio power and whether the web interface fits, shows what each interface
-# will do, and adds the line to profiles.txt marked "not yet tested".
+# will do, and adds the line to profiles.local.txt marked "not yet tested".
 # Web interface: LuCI, listening on the unit itself only (ui/files, reached through SSH). Never on a
 # device marked "-" (8 MB flash / 64 MB RAM); there the image is built without it, and says so.
 #
@@ -284,8 +286,29 @@ ask_approvers() {
 	echo "  $N approver(s), kept in keys/approvers.txt (no names). Change it there, then rebuild and update."
 }
 
-# The device lines of profiles.txt: role target profile tx2 tx5 [ui] [uses=...] [lora=...]. A # starts a comment anywhere
-profiles() { awk '{ sub(/#.*/, "") } NF { $1 = $1; print }' "$HERE/profiles.txt"; }
+# The device lines: role target profile tx2 tx5 [ui] [uses=...] [lora=...]. A # starts a comment anywhere.
+# profiles.txt comes with the kit and is in git. profiles.local.txt is this laptop's own, never in git, so
+# the images keep a clean version and a git pull never meets it (decided 2026-12-28): its line for the same
+# role and device takes the place of the kit's, at the same number; the others come after
+OWN="$HERE/profiles.local.txt"
+lines_in() { [ ! -f "$1" ] || awk '{ sub(/\r$/, ""); sub(/#.*/, "") } NF { $1 = $1; print }' "$1"; }
+profiles() {
+	{ lines_in "$OWN" | sed 's/^/own /'; lines_in "$HERE/profiles.txt" | sed 's/^/kit /'; } | awk '
+		{ k = $2 " " $4; from = $1; sub(/^[a-z]+ /, "") }
+		from == "own" { if (!(k in own)) order[++n] = k; own[k] = $0; next }
+		k in own { if (!(k in done)) print own[k]; done[k] = 1; next }
+		{ print }
+		END { for (i = 1; i <= n; i++) if (!(order[i] in done)) print own[order[i]] }'
+}
+# Is this line one of profiles.local.txt?
+is_own() { lines_in "$OWN" | awk -v l="$1" '$0 == l { f = 1 } END { exit !f }'; }
+# profiles.txt changed by hand, as before 2026-12-28: how to move the changes out of git
+own_hint() {
+	git -C "$HERE" rev-parse >/dev/null 2>&1 || return 0
+	! git -C "$HERE" diff --quiet HEAD -- profiles.txt 2>/dev/null || return 0
+	echo "  profiles.txt is changed here, and it is in git. Move your lines to profiles.local.txt:"
+	echo "  the commands are in the Sparrows Tao, \"Your own device lines\""
+}
 
 # ---------------------------------------------------------------- uses of each interface
 
@@ -1128,7 +1151,7 @@ build_one() (
 	else
 		if ! make image PROFILE="$IB_PROFILE" PACKAGES="$PACKAGES" FILES="$F" EXTRA_IMAGE_NAME="$NAME" "${SIZE[@]}"; then
 			# With the web interface, too big for the flash is the usual reason: skip it, build the others
-			[ "$WITH_UI" = 0 ] || skip "$ROLE $PROFILE: no image with the web interface (too big?): build it without, or set ui to - in profiles.txt"
+			[ "$WITH_UI" = 0 ] || skip "$ROLE $PROFILE: no image with the web interface (too big?): build it without, or set ui to - on its line (profiles.local.txt)"
 			die "$ROLE $PROFILE: make image failed (its messages are above)"
 		fi
 		# .bin for most routers, .img.gz for SD-card devices such as the Raspberry Pi. squashfs only
@@ -1636,7 +1659,7 @@ add_device() {
 			continue
 		fi
 		if in_profiles "$R" "$PROFILE"; then
-			echo "  $R $PROFILE is already in profiles.txt: left as it is."
+			echo "  $R $PROFILE is already in the list: left as it is."
 			continue
 		fi
 		MAP=$(uses_of "$R" "$PROFILE" "$TX2" "$TX5" "$SPEC")
@@ -1645,13 +1668,13 @@ add_device() {
 		NEW="$NEW$(profile_line "$R" "$TARGET" "$PROFILE" "$TX2" "$TX5" "$UIOK" "$SPEC")"$'\n'
 	done
 	[ -n "$NEW" ] || return 0
-	printf '\nTo add to profiles.txt:\n%s' "$NEW"
+	printf '\nTo add to profiles.local.txt:\n%s' "$NEW"
 	case "$(ask "Add? [Y/n] ")" in [nN]*) echo "Nothing added."; return ;; esac
 	append_lines "$NEW" "from the build menu"
 	echo "Added. It is now in the list."
 }
 
-# Is this role (or manual name) on this profile already a line of profiles.txt?
+# Is this role (or manual name) on this profile already in the list?
 in_profiles() { profiles | awk -v r="$1" -v p="$2" '$1 == r && $3 == p { f = 1 } END { exit !f }'; }
 
 # The OpenWrt profile a device's image comes from: its own, or IB_PROFILE in devices/<it>/device.conf
@@ -1667,11 +1690,16 @@ profile_line() {
 	echo "${LINE%"${LINE##*[![:space:]]}"}"
 }
 
-# Lines added at the end of profiles.txt, under a comment that says when, how, and "not yet tested"
-append_lines() {
-	[ -z "$(tail -c 1 "$HERE/profiles.txt")" ] || echo >> "$HERE/profiles.txt"   # last line not cut short
-	{ printf '# added %s %s: not yet tested\n' "$(date +%F)" "$2"; printf '%s' "$1"; } >> "$HERE/profiles.txt"
+# Lines added at the end of profiles.local.txt, under a comment that says when and how
+append_own() {
+	if [ ! -s "$OWN" ]; then
+		printf '%s\n' "# This laptop's own device lines, same columns as profiles.txt. Never in git: keep a copy of this file." \
+			"# A line for the same role and device takes the place of the one in profiles.txt." > "$OWN"
+	fi
+	[ -z "$(tail -c 1 "$OWN")" ] || echo >> "$OWN"   # last line not cut short
+	{ printf '# %s\n' "$2"; printf '%s' "$1"; } >> "$OWN"
 }
+append_lines() { append_own "$1" "added $(date +%F) $2: not yet tested"; }
 
 # One device line, checked and added without questions (./build.sh add, and the builder page). The
 # target's Image Builder is fetched first, to check that OpenWrt has this profile in this release
@@ -1681,14 +1709,14 @@ add_line() {
   e.g. ./build.sh add feeder ath79/generic tplink_eap225-outdoor-v3 17 23 ui   (./build.sh find gives target and profile)"
 	WHY=$(bad_line "$R" "$TARGET" "$PROFILE" "$TX2" "$TX5" "$UIOK" "$SPEC")
 	[ -z "$WHY" ] || die "Not added: $WHY."
-	if in_profiles "$R" "$PROFILE"; then echo "$R $PROFILE is already in profiles.txt: left as it is."; return 0; fi
+	if in_profiles "$R" "$PROFILE"; then echo "$R $PROFILE is already in the list: left as it is."; return 0; fi
 	get_ib "$TARGET" || die "Not added: no OpenWrt $VER Image Builder for $TARGET."
 	ib_has_profile "$TARGET" "$(ib_profile "$PROFILE")" || die "Not added: the $TARGET Image Builder ($VER) has no profile $(ib_profile "$PROFILE")."
 	MAP=$(uses_of "$R" "$PROFILE" "$TX2" "$TX5" "$SPEC")
 	echo "$R on $PROFILE:"
 	uses_long "$MAP"
 	append_lines "$(profile_line "$R" "$TARGET" "$PROFILE" "$TX2" "$TX5" "$UIOK" "$SPEC")"$'\n' "${ADDED_FROM:-with ./build.sh add}"
-	echo "Added to profiles.txt, marked \"not yet tested\"."
+	echo "Added to profiles.local.txt, marked \"not yet tested\"."
 }
 
 # The lines whose role is R, alone or joined with +, or the manual line named R
@@ -1700,10 +1728,11 @@ menu() {
 	while :; do
 		mapfile -t LINES < <(profiles)
 		echo
-		echo "Sparrows images, OpenWrt $VER, web interface $( [ "$UI" = 1 ] && echo ON || echo off ). Devices in profiles.txt:"
+		echo "Sparrows images, OpenWrt $VER, web interface $( [ "$UI" = 1 ] && echo ON || echo off ). Devices (* = your own line, profiles.local.txt):"
 		for i in "${!LINES[@]}"; do
 			read -r R _ P X2 X5 U S <<<"${LINES[$i]}"
 			[ "${U:--}" = ui ] && U=' +web' || U=''   # S: what follows ui, uses= and lora= together
+			! is_own "${LINES[$i]}" || U="$U *"
 			if MAP=$(uses_of "$R" "$P" "$X2" "$X5" "${S:-}"); then MAP=$(uses_short "$MAP"); else MAP="CAN'T BUILD: $MAP"; fi
 			printf '  %2d) %-11s %-26s %s%s\n' $((i + 1)) "$R" "$P" "$MAP" "$U"
 		done
@@ -2032,7 +2061,7 @@ layers_into() {
 		WHY=$(bad_line "$ROLE" "$TARGET" "$PROFILE" "$TX2" "$TX5" "${UIOK:--}" "${SPEC:-}" "${REST:-}")
 		[ -z "$WHY" ] || BAD="$BAD  $ROLE $TARGET $PROFILE: $WHY"$'\n'
 	done <<<"$CHOSEN"
-	[ -z "$BAD" ] || die "profiles.txt, line(s) to fix first:"$'\n'"${BAD%$'\n'}"
+	[ -z "$BAD" ] || die "Device lines to fix first (profiles.txt, profiles.local.txt):"$'\n'"${BAD%$'\n'}"
 	mkdir -p "$OUTD" "$BUILD"
 	while IFS= read -r LINE; do
 		read -r ROLE TARGET PROFILE TX2 TX5 UIOK SPEC <<<"$LINE"
@@ -2055,7 +2084,7 @@ layer_one() (
 
 # ./build.sh layer [numbers and roles]: the layers of this build, in build/layers/<number>/
 layer_build() {
-	local CHOSEN FP OUTD
+	local CHOSEN FP OUTD L
 	need_sign_tool
 	[ -f "$HERE/secrets/signer.key" ] || die "No signer key on this laptop: ./build.sh layer key"
 	FP=$(sign_tool fp "$HERE/secrets/signer.key") || die "secrets/signer.key: not readable"
@@ -2067,6 +2096,10 @@ layer_build() {
 		*-dirty) echo "Files are changed and not committed: a second signer can't rebuild this layer. Commit first." ;;
 		unversioned) die "Not a git checkout: a layer needs a version a second signer can rebuild." ;;
 	esac
+	own_hint
+	while IFS= read -r L; do
+		! is_own "$L" || echo "  Your own line: a second signer needs it too, in profiles.local.txt:  $L"
+	done <<<"$CHOSEN"
 	clock_check
 	OUTD="$LAYERS/$STAMP"
 	echo "Layers of build $STAMP, version $VERSION, country $COUNTRY:"
@@ -2102,7 +2135,7 @@ layer_send() {
 	INFO=$(unit_layer "$T") || die "$1: no answer with your key, or no sparrows-layer there (an image older than light updates: update it with a full image once)"
 	read -r K _ N <<<"$INFO"
 	F=${2:-"$LAYERS/latest/$K.layer"}
-	[ -f "$F" ] || die "$1 is $K: no $F. Build it:  ./build.sh layer  (with this unit's line in profiles.txt)"
+	[ -f "$F" ] || die "$1 is $K: no $F. Build it:  ./build.sh layer  (with this unit's line in the list)"
 	sign_tool verify "$F" "$HERE/keys/signers" "$(signers_needed)" || die "$F: not signed by enough signers (./build.sh layer cosign)"
 	echo "$1 is $K and runs layer $N. Sending it..."
 	ssh -o BatchMode=yes "$T" 'sparrows-layer install -' < "$F"
@@ -2145,9 +2178,9 @@ layer_cosign() {
 	( STAMP=$N VERSION=$V; layers_into "$TMP" "$CHOSEN" >/dev/null ) || { rm -rf "$TMP"; die "Could not rebuild them here."; }
 	for F in "$D"/*.layer; do
 		if [ ! -f "$TMP/${F##*/}" ]; then
-			echo "  ${F##*/}: not rebuilt here (is its line in your profiles.txt?): NOT signed"
+			echo "  ${F##*/}: not rebuilt here (the first signer's own line? put it in your profiles.local.txt): NOT signed"
 		elif ! cmp -s <(sign_tool manifest "$F") <(sign_tool manifest "$TMP/${F##*/}"); then
-			echo "  ${F##*/}: DIFFERS from what this commit builds (country? profiles.txt?): NOT signed"
+			echo "  ${F##*/}: DIFFERS from what this commit builds (country? a line of profiles.local.txt, here or there?): NOT signed"
 			diff <(sign_tool manifest "$F") <(sign_tool manifest "$TMP/${F##*/}") | head -n 6 | sed 's/^/      /'
 		elif sign_tool sign "$F" "$HERE/secrets/signer.key"; then
 			OK=$((OK + 1))
@@ -2348,7 +2381,7 @@ api_state() {
 }
 
 # A device line, checked as the build checks it: "ok <tab> what its interfaces do", or "bad <tab> why".
-# Then "exists" when it is already in profiles.txt
+# Then "exists" when it is already in the list
 api_check() {
 	local WHY MAP
 	WHY=$(bad_line "$@")
@@ -2508,13 +2541,13 @@ role_kept() {
 	done
 }
 
-# The radio power of a line of profiles.txt (role and profile), checked as the build checks it. The
-# rest of the file is kept as it is, comments included. Power is the village's choice: its country's
+# The radio power of a line of the list (role and profile), checked as the build checks it. Written in
+# profiles.local.txt, whose other lines and comments stay as they are; profiles.txt never changes. Power is the village's choice: its country's
 # limit minus the antenna's gain. $5, when given: its LoRa board, <use>,<dBm> (lora=), or - for none
 api_set_power() {
-	local R=${1:-} P=${2:-} X2=${3:-} X5=${4:-} NL=${5:-} L LL T U S WHY LN BODY C COLS DONE=0 OUTF="$HERE/profiles.txt.part"
+	local R=${1:-} P=${2:-} X2=${3:-} X5=${4:-} NL=${5:-} L LL T U S WHY LN BODY C COLS DONE=0 NEW OUTF="$OWN.part"
 	L=$(profiles | awk -v r="$R" -v p="$P" '$1 == r && $3 == p { print; exit }')
-	[ -n "$L" ] || die "no-line: $R on $P is not in profiles.txt"
+	[ -n "$L" ] || die "no-line: $R on $P is not in the list"
 	read -r _ T _ _ _ U S <<<"$L"
 	# The columns after ui: uses= as it is; lora= as it is, or the one given (- = none)
 	LL=$(extra_lora "${S:-}")
@@ -2523,19 +2556,27 @@ api_set_power() {
 	[ -z "$LL" ] || S="${S:+$S }lora=$LL"
 	WHY=$(bad_line "$R" "$T" "$P" "$X2" "$X5" "${U:--}" "$S")
 	[ -z "$WHY" ] || die "bad-line: $WHY"
+	NEW=$(profile_line "$R" "$T" "$P" "$X2" "$X5" "${U:--}" "$S")
+	if ! lines_in "$OWN" | awk -v r="$R" -v p="$P" '$1 == r && $3 == p { f = 1 } END { exit !f }'; then
+		# The kit's line, unchanged: nothing of our own to write
+		[ "$(awk '{ $1 = $1; print }' <<<"$NEW")" = "$L" ] || append_own "$NEW"$'\n' "$(date +%F), from the builder page: in place of the line of profiles.txt"
+		echo "$X2 $X5${NL:+ $NL}"
+		return 0
+	fi
 	: > "$OUTF"
 	while IFS= read -r LN || [ -n "$LN" ]; do
+		LN=${LN%$'\r'}
 		BODY=${LN%%#*} C=''
 		[ "$BODY" = "$LN" ] || C="#${LN#*#}"
 		read -r -a COLS <<<"$BODY" || true
-		if [ "$DONE" = 0 ] && [ "${#COLS[@]}" -ge 5 ] && [ "${COLS[0]}" = "$R" ] && [ "${COLS[2]}" = "$P" ]; then
-			COLS[3]=$X2 COLS[4]=$X5
-			LN="$(profile_line "${COLS[0]}" "${COLS[1]}" "${COLS[2]}" "$X2" "$X5" "${COLS[5]:--}" "$S")${C:+ $C}"
+		if [ "${#COLS[@]}" -ge 5 ] && [ "${COLS[0]}" = "$R" ] && [ "${COLS[2]}" = "$P" ]; then
+			[ "$DONE" = 0 ] || continue           # typed twice by hand: one is enough
+			LN="$NEW${C:+ $C}"
 			DONE=1
 		fi
 		printf '%s\n' "$LN" >> "$OUTF"
-	done < "$HERE/profiles.txt"
-	mv "$OUTF" "$HERE/profiles.txt"
+	done < "$OWN"
+	mv "$OUTF" "$OWN"
 	echo "$X2 $X5${NL:+ $NL}"
 }
 
@@ -2729,7 +2770,7 @@ while read -r ROLE TARGET PROFILE TX2 TX5 UIOK SPEC REST; do
 	WHY=$(bad_line "$ROLE" "$TARGET" "$PROFILE" "$TX2" "$TX5" "${UIOK:--}" "${SPEC:-}" "${REST:-}")
 	[ -z "$WHY" ] || BAD="$BAD  $ROLE $TARGET $PROFILE: $WHY"$'\n'
 done <<<"$CHOSEN"
-[ -z "$BAD" ] || die "profiles.txt, line(s) to fix first:"$'\n'"${BAD%$'\n'}"
+[ -z "$BAD" ] || die "Device lines to fix first (profiles.txt, profiles.local.txt):"$'\n'"${BAD%$'\n'}"
 
 # What each port and radio will do, shown before anything is built
 echo
@@ -2737,6 +2778,7 @@ echo "OpenWrt $VER. To build, and what each interface will do:"
 while IFS= read -r LINE; do
 	read -r ROLE TARGET PROFILE TX2 TX5 UIOK SPEC <<<"$LINE"
 	W=''; [ "$UI" = 1 ] && [ "${UIOK:--}" = ui ] && W='  + web interface'
+	! is_own "$LINE" || W="$W  * your own line"
 	printf '  %2s) %s\n' "$(line_number "$LINE")" "$ROLE on $PROFILE ($TARGET)$( [ -z "$(extra_uses "${SPEC:-}")" ] || echo ', manual')$W"
 	uses_long "$(uses_of "$ROLE" "$PROFILE" "$TX2" "$TX5" "${SPEC:-}")"
 	C=$(covered_by "$PROFILE")
@@ -2759,8 +2801,9 @@ if [ -z "$COUNTRY" ] && [ -t 0 ]; then
 fi
 [[ "$COUNTRY" =~ ^[A-Z]{2}$ ]] || die "The country the units stand in is needed: COUNTRY=XX ./build.sh (two letters, ISO 3166), or a line COUNTRY='XX' in local.conf"
 echo "  Country: $COUNTRY. The radios use 2.4 GHz channel 1 (6 where a device fixes it) and 5 GHz 108 and 132"
-echo "  (outdoor, radar checks). Check that $COUNTRY allows them, and the power in profiles.txt, before a unit goes up."
+echo "  (outdoor, radar checks). Check that $COUNTRY allows them, and the power of each line, before a unit goes up."
 echo "  Version: $VERSION"
+own_hint
 case "$VERSION" in
 	*-dirty) echo "  Files are changed and not committed: these images can't be found in git later. Commit first to give them a version." ;;
 	unversioned) echo "  Not a git checkout: these images have no version." ;;

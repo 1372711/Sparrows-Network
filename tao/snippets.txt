@@ -20,6 +20,7 @@ ssh-keygen -t ed25519 -C "sparrows-admin"     # Enter = default path ~/.ssh/id_e
 cd sparrows-openwrt && mkdir -p keys secrets
 ### owrt-use
 # Layout:  sparrows-openwrt/profiles.txt   role, target, device, power per band, web interface, [uses=] [lora=]
+#          sparrows-openwrt/profiles.local.txt   your own lines, never in git
 #          sparrows-openwrt/uses.txt       what each port and radio does, per role
 #          sparrows-openwrt/lora.txt       the LoRa channels, per region (lines with lora=)
 #          sparrows-openwrt/build.sh       ./build.sh [page|menu|all|uses|<numbers and roles>], ./build.sh sd
@@ -43,7 +44,7 @@ head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32 > secrets/hed
 ./build.sh all                # no menu: every line of profiles.txt (also: perch, feeder, hedge, tree, nest)
 ./build.sh 1 3 hedge          # no menu: lines 1 and 3 (numbered as ./build.sh uses shows them) and every hedge
 ./build.sh find eap225        # OpenWrt's devices matching a model name: target and profile (needs Internet)
-./build.sh add feeder ath79/generic tplink_eap225-outdoor-v3 17 23 ui   # a line into profiles.txt, "not yet tested"
+./build.sh add feeder ath79/generic tplink_eap225-outdoor-v3 17 23 ui   # a line into profiles.local.txt, "not yet tested"
 COUNTRY=BR ./build.sh all     # another country than local.conf, for this build only
 ./build.sh uses               # only show what each port and radio of every line will do
 VER=25.12.x ./build.sh all    # another release (or v in the menu)
@@ -52,6 +53,17 @@ CHECK_SIG=0 ./build.sh all    # skip the check of OpenWrt's signature (new OpenW
 CHECK_RULES=0 ./build.sh all  # skip the check of each image's packages against the hard rules
 ls build/images/latest/       # the images of the newest version (one folder per version, with SHA256SUMS)
 ./build.sh clean show         # what no build will use again (each build removes it at its end)
+### own-lines
+cd sparrows-openwrt
+nano profiles.local.txt       # e.g. this line, in place of the kit's for the same role and device:
+#   nest-uplink bcm27xx/bcm2711 rpi-4   17   -    ui  uses=wire,uplink,off,nest lora=village
+./build.sh uses               # check: "* your own line" next to it, and what each interface will do
+git status --short            # check: nothing about profiles. git describe --dirty then has no -dirty
+# You changed profiles.txt itself (before 2026-12-28)? Move your lines, look at them, then put the kit's file back
+git diff -U0 profiles.txt | sed -n 's/^+\([^+#].*\)/\1/p' >> profiles.local.txt
+cat profiles.local.txt
+git checkout profiles.txt && git pull
+# Undo: take your line out of profiles.local.txt (or remove the file): the kit's line counts again
 ### made-once
 ./build.sh clean show         # what no build will use again, and the room it takes: nothing removed
 ./build.sh clean              # remove it (each build also does it at its end)
@@ -742,7 +754,7 @@ sudo usermod -aG dialout $USER
 # Undo: forget "RNode XXXX" in Android's Bluetooth settings, and -B on the laptop
 
 ### lora-image
-# Tested 2026-12-26 on a nest, lora=village. ---- On the admin laptop: the unit's line in profiles.txt ----
+# Tested 2026-12-26 on a nest, lora=village. ---- On the admin laptop: the unit's line in profiles.local.txt ----
 #   nest+feeder bcm27xx/bcm2711 rpi-4   17   -   ui  lora=village       # the pocket radios' channel
 #   tree        bcm27xx/bcm2710 rpi-zero-2-w 17 - ui lora=flyway,14     # a link to other villages, 14 dBm
 cat lora.txt                     # the channels, per region; the country in local.conf picks the line
@@ -902,7 +914,8 @@ git pull && ./hub/sparrows-hub install
 # Undo: stop it and remove what install made (asks first). The nests' uplinks then wait, harmless
 ./hub/sparrows-hub uninstall
 ### uplink-nest
-# 1. The image, on the admin laptop: the line of profiles.txt on the band of the home box's Wi-Fi
+# 1. The image, on the admin laptop: a line on the band of the home box's Wi-Fi. The first is in
+# profiles.txt already; the second, or another power: in profiles.local.txt
 #      nest-uplink bcm27xx/bcm2711 rpi-4   17   -    ui  uses=wire,uplink,off,nest     (2.4 GHz)
 #      nest-uplink bcm27xx/bcm2711 rpi-4   -    20   ui  uses=wire,off,uplink,nest     (5 GHz)
 ./build.sh nest-uplink                      # then ./build.sh sd, or a sysupgrade of the running nest
@@ -927,7 +940,7 @@ sparrows-uplink status                      # last line: the copy, in /home
 # Change the home Wi-Fi or the hub: the same command again. Undo, on the nest (Wi-Fi, hub and key
 # forgotten, the uplink down), then on the VPS: ./hub/sparrows-hub remove <its key>
 sparrows-uplink off
-# Back to a nest without an uplink: its earlier line of profiles.txt, and a new image
+# Back to a nest without an uplink: its earlier line (nest+feeder), and a new image
 ### uplink-check
 # On the nest. 2026-12-28, on a Pi 4: home Wi-Fi, tunnel, Reticulum's link to the hub: up. The rest: not yet tested
 sparrows-uplink status                      # filter loaded; home Wi-Fi linked, IPv4; tunnel: last

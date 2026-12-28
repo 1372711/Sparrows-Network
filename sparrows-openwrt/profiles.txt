@@ -1,6 +1,10 @@
 # Sparrows-Network: hardware that can take each role.
 # One line per device and role. To support another device, add a line: nothing else changes.
 #
+# Don't change this file for your own units: it is in git, the same for everyone. Put your lines in
+# profiles.local.txt next to it (same columns, never in git). A line there for the same role and device
+# takes the place of the one here; any other is added to the list. The menu and the builder page write there.
+#
 # role = a role of uses.txt (perch, feeder, hedge, tree, nest), or several joined with +, e.g. tree+feeder:
 #   what each port and radio does comes from uses.txt. The unit is named after it (tree-feeder-53de).
 #
