@@ -842,7 +842,7 @@ docker image rm sparrows-builder
 docker volume rm sparrows-work
 ### uplink-hub
 # The hub, on a Debian or Ubuntu VPS with systemd, as root (or sudo before each).
-# 2026-12-28, on a VPS: installed, and a nest's tunnel got its handshake. Reticulum through it: not yet tested
+# 2026-12-28, on a VPS: installed, and a nest's tunnel and Reticulum's link through it up. The world: not yet tested
 # The kit on the VPS: git, or the archive a nest offers (kit/sparrows-kit.tar.gz) copied over
 git clone https://github.com/1372711/Sparrows-Network sparrows && cd sparrows/sparrows-openwrt
 ./hub/sparrows-hub install                  # WireGuard on UDP 51820 (or: install <port>), then Reticulum
@@ -869,6 +869,10 @@ ufw status numbered                         # check: 51820/udp, and 4242/tcp (v6
 ./hub/sparrows-hub remove <nest key>        # shut a nest out (lost, stolen, made again)
 # Its Reticulum config, kept by a new install: how many links to the world (5), the first entry point
 nano /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
+#   status says "Bootstrap ... Down" and no entry point discovered: its first entry point is gone. Another
+#   one from rmap.world (tab "Services", or a node of the map). A hub installed before 2026-12-28 has a dead one:
+sed -i 's/amsterdam.connect.reticulum.network/rmap.world/; s/target_port = 4251/target_port = 4242/' \
+    /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
 # A new kit (a new Reticulum version): install again; the tunnel, the nests and the config stay
 git pull && ./hub/sparrows-hub install
 
@@ -899,7 +903,7 @@ sparrows-name 'Reticulum_Node' alone        # or without alone:  "Reticulum_Node
 sparrows-uplink off
 # Back to a nest without an uplink: its earlier line of profiles.txt, and a new image
 ### uplink-check
-# On the nest. 2026-12-28, on a Pi 4: home Wi-Fi linked, tunnel up. The rest: not yet tested
+# On the nest. 2026-12-28, on a Pi 4: home Wi-Fi, tunnel, Reticulum's link to the hub: up. The rest: not yet tested
 sparrows-uplink status                      # filter loaded; home Wi-Fi linked, IPv4; tunnel: last
                                             # handshake under 3 minutes; Reticulum's link in its config
 rns status                                  # "Sparrows hub": Up. "Sparrows" (the village): Up

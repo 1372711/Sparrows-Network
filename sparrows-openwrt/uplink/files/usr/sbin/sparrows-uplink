@@ -15,8 +15,8 @@
 # init: the hub's block in Reticulum's config), filter (init).
 # The settings are the owner's (Sparrows Tao, "What can change"): kept in /etc/sparrows/uplink, root
 # only, kept through updates, never in an image. Each is checked when read; a bad one = no uplink, logged.
-# Status: 2026-12-28 on a Pi 4: home Wi-Fi (WPA2, 2.4 GHz) and tunnel up. Reticulum through it, wpa3 and
-# 5 GHz: not yet tested.
+# Status: 2026-12-28 on a Pi 4: home Wi-Fi (WPA2, 2.4 GHz) and tunnel up, Reticulum's
+# link to the hub Up. wpa3 and 5 GHz: not yet tested.
 
 R=${SPARROWS_UPLINK_ROOT:-}                # tests only: a folder that stands for /
 OWNER=${SPARROWS_UPLINK_OWNER:-rns}        # rnsd's user: Reticulum's config is its own

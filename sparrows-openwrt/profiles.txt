@@ -45,7 +45,7 @@ nest+feeder bcm27xx/bcm2711 rpi-4                    17   -    ui
 # Pi 4 as a nest with an uplink (decided 2026-12-20): its radio is a client of the home box, only for
 # the WireGuard tunnel to the hub on a VPS; people join Sparrows through the feeders. Put uplink on the
 # band of the home box's Wi-Fi (here 2.4 GHz; 5 GHz: uses=wire,off,uplink,nest).
-# 2.4 GHz: Wi-Fi and tunnel up on 2026-12-28; Reticulum through it, and 5 GHz, not yet tested.
+# 2.4 GHz: Wi-Fi, tunnel and Reticulum's link to the hub up on 2026-12-28; 5 GHz not yet tested.
 nest-uplink bcm27xx/bcm2711 rpi-4                    17   -    ui  uses=wire,uplink,off,nest
 # Pi 1 (B, B+): no radio, a wired nest next to a feeder. Not yet tested.
 nest      bcm27xx/bcm2708 rpi                        -    -    ui

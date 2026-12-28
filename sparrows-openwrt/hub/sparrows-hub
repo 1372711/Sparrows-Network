@@ -17,7 +17,7 @@
 # on the tunnel only (install says how).
 # Status: 2026-12-20 on a VPS: steps 1 to 3 ran, the tunnel failed (IPv6 off there); fixed the same day
 # (IPv6 on for the tunnel alone). 2026-12-28 on a VPS: installed, a nest's tunnel
-# up. Reticulum through it: not yet tested.
+# up, and Reticulum's link through it. The links to the world: not yet tested.
 
 set -euo pipefail
 
@@ -186,12 +186,13 @@ rns_config() {
 
   # A first door to the public network, used only until enough discovered entry points are linked
   # (bootstrap_only), and again if they all go. Another one, or several: any public TCP entry point
-  # (rmap.world, directory.rns.recipes list them). Not yet tested
+  # (rmap.world, directory.rns.recipes list them). Reticulum's Amsterdam one, used here until
+  # 2026-12-28, is decommissioned. rmap.world: not yet tested from a hub
   [[Bootstrap]]
     type = TCPClientInterface
     enabled = yes
-    target_host = amsterdam.connect.reticulum.network
-    target_port = 4251
+    target_host = rmap.world
+    target_port = 4242
     mode = boundary
     bootstrap_only = yes
 EOF
