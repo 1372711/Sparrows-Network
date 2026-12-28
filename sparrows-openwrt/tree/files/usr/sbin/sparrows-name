@@ -1,55 +1,81 @@
 #!/bin/sh
-# sparrows-name: the name this unit's page node announces (Sparrows Tao, "Your own node").
-#   sparrows-name                    the name it announces now, and how it is set
-#   sparrows-name "<name>"           your name, then the unit's in brackets:  "<name> (tree-53d0)"
-#   sparrows-name "<name>" alone     your name alone, as written:             "<name>"
+# sparrows-name: the names this unit announces (Sparrows Tao, "Your own node").
+#   sparrows-name                    the names it announces now, and how they are set
+#   sparrows-name "<name>"           the page node: your name, then the unit's:  "<name> (tree-53d0)"
+#   sparrows-name "<name>" alone     your name alone, as written:                "<name>"
 #   sparrows-name default            back to "Sparrows-Network (tree-53d0)"
-# A name: 1 to 48 characters; | & \ ( ) " are left out. Kept in own/name next to the node's identity
-# (inside the locked /home when there is one), so an update keeps it. The page node restarts to take it.
+#   sparrows-name mailbox "<name>" [alone]   the same for a nest's mailbox (its message store: what
+#                                    Columba lists as a relay, other apps as a propagation node)
+#   sparrows-name mailbox default    back to "Sparrows mailbox (nest-53d0)"
+# Examples:
+#   sparrows-name "The garden relay"                 people see:  The garden relay (tree-53d0)
+#   sparrows-name "The garden relay" alone           people see:  The garden relay
+#   sparrows-name mailbox "The village mailbox"      in Columba:  The village mailbox (nest-53d0)
+# A name: 1 to 48 characters; | & \ ( ) " are left out. Kept in own/name next to the service's identity
+# (inside the locked /home when there is one), so an update keeps it. The service restarts to take it.
 # The choice of "alone" was decided 2026-12-20: in brackets, the unit's name ends with its MAC's last
 # digits, which anyone near the house can read off its radio. A node seen from far away (through an
 # uplink to a hub) is better without it. Without brackets, two nodes can carry the same name: people
 # then tell them apart by their address (the hash), which is what Reticulum goes by anyway.
-# Status: NOT YET TESTED on a unit. Tried 2026-12-20 on a laptop with busybox and stand-ins.
+# The mailbox (2026-12-28): with no name of its own, it leaves the unit's name out when the page's is alone.
+# Status: the page node's name set on a Pi 4 nest 2026-12-28. The mailbox: NOT YET TESTED on a unit,
+# tried the same day on a laptop with busybox and stand-ins.
 
 R=${SPARROWS_NAME_ROOT:-}                  # tests only: a folder that stands for /
 die() { echo "$*" >&2; exit 1; }
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "Run it as root."
 [ -n "$R" ] || [ -x /etc/init.d/nomadnet ] || die "This unit has no page node."
 
-# The node's folder: /home/nomadnetwork on a Pi whose locked /home is set up, else /etc/nomadnetwork
-D=$R/etc/nomadnetwork
-if [ -z "$R" ] && [ -x /usr/sbin/sparrows-home ]; then
-	D=$(/usr/sbin/sparrows-home dir nomadnetwork) || die "/home is locked: open it first (sparrows-unlock), then again."
-fi
-F=$D/own/name
-# The folder is rns's: written as rns, never as root by name in it (2026-12-21, Sparrows Tao, "Security audit")
+# A service's folder: /home/<name> on a Pi whose locked /home is set up, else /etc/<name>
+folder() {
+	if [ -z "$R" ] && [ -x /usr/sbin/sparrows-home ]; then /usr/sbin/sparrows-home dir "$1"
+	else echo "$R/etc/$1"; fi
+}
+D=$(folder nomadnetwork) || die "/home is locked: open it first (sparrows-unlock), then again."
+M=''                                       # the mailbox's folder: on a nest only
+[ ! -x "$R/etc/init.d/lxmd" ] || M=$(folder lxmd)
+# The folders are rns's: written as rns, never as root by name in them (2026-12-21, Sparrows Tao, "Security audit")
 asrns() { if [ -n "$R" ]; then "$@"; else /usr/lib/sparrows/rns-user run "$@"; fi; }
 
-now() {
-	sed -n 's/^  node_name = "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$D/config" 2>/dev/null | head -n 1
+now() {        # now <folder>: the name in the service's config, or nothing
+	sed -n 's/^ *node_name = "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$1/config" 2>/dev/null | head -n 1
 }
-restart() {
+restart() {    # restart <folder>: its service takes the name, then what it announces
 	if [ -z "$R" ]; then
-		asrns rm -f "$D/config"             # made again, with the name, when the page node starts
-		/etc/init.d/nomadnet restart
-		I=0; while [ -z "$(now)" ] && [ "$I" -lt 20 ]; do sleep 1; I=$((I + 1)); done
+		if [ "$1" = "$D" ]; then
+			asrns rm -f "$D/config"         # made again, with the name, when the page node starts
+			/etc/init.d/nomadnet restart
+		else
+			# Only the name's line is emptied: the store's config is made once. lxmd-run writes it again
+			asrns sed -i 's/^\( *\)node_name *=.*/\1# node_name =/' "$M/config" 2>/dev/null
+			/etc/init.d/lxmd restart
+		fi
+		I=0; while [ -z "$(now "$1")" ] && [ "$I" -lt 20 ]; do sleep 1; I=$((I + 1)); done
 	fi
-	echo "Announced as: $(now)"
-	echo "It announces the new name now; a device that missed it sees it within 30 minutes."
+	if [ "$1" = "$D" ]; then echo "Page node announced as: $(now "$1")"; else echo "Mailbox announced as: $(now "$1")"; fi
+}
+set_by() {     # set_by <folder>
+	if [ ! -s "$1/own/name" ]; then echo "  set by nobody (the standard name)"
+	elif [ "$(sed -n 2p "$1/own/name" | tr -d '\r ')" = alone ]; then echo "  set in $1/own/name, your name alone"
+	else echo "  set in $1/own/name, your name then the unit's"; fi
 }
 
+T=$D
+if [ "${1:-}" = mailbox ]; then
+	[ -n "$M" ] || die "This unit has no mailbox: only a nest has one."
+	T=$M; shift
+	[ -n "${1:-}" ] || { echo "Mailbox announced as: $(now "$M")"; set_by "$M"; exit 0; }
+fi
 case "${1:-}" in
 	'')
-		echo "Announced as: $(now)"
-		if [ ! -s "$F" ]; then echo "Set by: nobody (the standard name). Change it: sparrows-name \"<name>\"   or, without the unit's name:  sparrows-name \"<name>\" alone"
-		elif [ "$(sed -n 2p "$F" | tr -d '\r ')" = alone ]; then echo "Set by: $F, your name alone"
-		else echo "Set by: $F, your name then the unit's"; fi ;;
-	default)
-		asrns rm -f "$F"
-		restart ;;
+		echo "Page node announced as: $(now "$D")"; set_by "$D"
+		[ -z "$M" ] || { echo "Mailbox announced as: $(now "$M")"; set_by "$M"; }
+		echo "Change them: sparrows-name help"
+		exit 0 ;;
 	-h|--help|help)
-		sed -n '2,7s/^# \{0,1\}//p' "$0" ;;
+		sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
+	default)
+		asrns rm -f "$T/own/name" ;;
 	*)
 		N=$(printf '%s' "$1" | tr -d '\r\n|&\\()"' | sed 's/^ *//; s/ *$//')
 		[ -n "$N" ] || die "That name is empty once | & \\ ( ) \" are left out. Nothing changed."
@@ -60,9 +86,13 @@ case "${1:-}" in
 			*) die "After the name: nothing, or the word alone (small letters, no brackets). Nothing changed." ;;
 		esac
 		# own/ may have been made by root (scp): it becomes rns's first
-		[ -n "$R" ] || [ ! -d "$D/own" ] || /usr/lib/sparrows/rns-user give "$D/own"
+		[ -n "$R" ] || [ ! -d "$T/own" ] || /usr/lib/sparrows/rns-user give "$T/own"
+		# A new file under a name nobody knows yet, then moved into place: whole or not at all
 		{ printf '%s\n' "$N"; [ -z "$A" ] || echo "$A"; } | asrns sh -c \
-			'umask 022; mkdir -p "$1" && rm -f "$1/name.new" && cat > "$1/name.new" && mv -f "$1/name.new" "$1/name"' sh "$D/own" || \
-			die "Could not write $F. Nothing changed."
-		restart ;;
+			'mkdir -p "$1" && F=$(mktemp "$1/.name.XXXXXX") && cat > "$F" && chmod 644 "$F" && mv -f "$F" "$1/name"' sh "$T/own" || \
+			die "Could not write $T/own/name. Nothing changed." ;;
 esac
+restart "$T"
+# The mailbox's standard name follows the page's choice of "alone"
+[ "$T" != "$D" ] || [ -z "$M" ] || [ -s "$M/own/name" ] || restart "$M"
+echo "Announced now; a device that missed it sees it within 30 minutes."

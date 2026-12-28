@@ -680,7 +680,9 @@ chmod 755 $D/own/pages/forum.mu          # only for a page that is a program (li
 # It restarts the page node itself
 sparrows-name 'The garden relay'           # "The garden relay (tree-53d0)": the unit's name in brackets
 sparrows-name 'Reticulum_Node' alone       # "Reticulum_Node", as written: nothing ties it to the radio
-sparrows-name                              # the name announced now
+# On a nest, the same for its mailbox (what Columba calls a relay). Not yet tested on a unit
+sparrows-name mailbox 'The village mailbox'   # or with alone, or  sparrows-name mailbox default
+sparrows-name                              # the names announced now
 sparrows-name default                      # back to "Sparrows-Network (tree-53d0)"
 
 /etc/init.d/nomadnet restart
