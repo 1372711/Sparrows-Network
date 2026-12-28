@@ -185,6 +185,9 @@ block() {
 		'    # A link to a very different segment: the world'"'"'s announces it brings never go on to an' \
 		'    # interface set to internal (LoRa, sparrows-lora). The village'"'"'s go out to it' \
 		'    mode = boundary' \
+		'    # The hub brings the announces of the whole world, more than 3 a second: Reticulum would take' \
+		'    # them for a flood and drop nearly all (2026-12-28). announce_cap on the village slows them' \
+		'    ingress_control = no' \
 		"$END"
 }
 same() {

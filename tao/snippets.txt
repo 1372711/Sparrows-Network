@@ -919,6 +919,15 @@ nft list table inet sparrows_uplink         # the filter
 # On a phone in the village (Sideband, MeshChat, Nomad Network): nodes from outside show up within
 # the hour. From a Reticulum app outside: the village's page nodes do too (Reticulum_Node)
 
+# Nobody from outside on the phone, though the hub has its links? A nest built before 2026-12-28 takes
+# the world's announces for a flood and drops them. On the nest:  rns status -A   shows, under
+# "Sparrows hub", "burst" and many held or filtered announces. Fixed by hand, until its next image:
+U=/usr/sbin/sparrows-uplink; C=/etc/reticulum/config
+grep -q ingress_control $U || sed -i "s/^\(.*\)'    mode = boundary' /\1'    mode = boundary' '    ingress_control = no' /" $U
+grep -q announce_cap $C || sed -i 's/^    devices = .*/&\n    announce_cap = 0.04/' $C
+/etc/init.d/rnsd restart; sleep 5; /etc/init.d/lxmd restart
+#   Tried on a laptop with three Reticulum nodes; not yet tested on a nest
+
 # What must NOT answer (the filter), from a laptop on the home box's Wi-Fi:
 ping <the nest's IPv4 from the box>         # nothing
 ssh root@<the nest's IPv4 from the box>     # nothing
