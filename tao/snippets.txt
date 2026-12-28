@@ -924,9 +924,10 @@ nft list table inet sparrows_uplink         # the filter
 # "Sparrows hub", "burst" and many held or filtered announces. Fixed by hand, until its next image:
 U=/usr/sbin/sparrows-uplink; C=/etc/reticulum/config
 grep -q ingress_control $U || sed -i "s/^\(.*\)'    mode = boundary' /\1'    mode = boundary' '    ingress_control = no' /" $U
-grep -q announce_cap $C || sed -i 's/^    devices = .*/&\n    announce_cap = 0.04/' $C
+grep -q announce_cap $C || sed -i 's/^    devices = .*/&\n    announce_cap = 0.03/' $C
 /etc/init.d/rnsd restart; sleep 5; /etc/init.d/lxmd restart
-#   Tried on a laptop with three Reticulum nodes; not yet tested on a nest
+#   Tested on a nest 2026-12-28: 12807 of 12888 announces dropped before, 3 of 636 after. With 0.04 each
+#   device got 3.1 a second, too close to the limit of 3: 0.03 is not yet tested
 
 # What must NOT answer (the filter), from a laptop on the home box's Wi-Fi:
 ping <the nest's IPv4 from the box>         # nothing

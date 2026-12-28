@@ -19,5 +19,6 @@
     enabled = yes
     devices = @RNSDEV@
     # Announces passed on: about 2 a second to each device, the nearest nodes first. An app that gets
-    # more than 3 a second drops nearly all of them (2026-12-28, a nest linked to the world)
-    announce_cap = 0.04
+    # more than 3 a second drops nearly all of them (2026-12-28, a nest linked to the world;
+    # 0.04 gave 3.1 there)
+    announce_cap = 0.03
