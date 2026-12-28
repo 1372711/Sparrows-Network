@@ -18,7 +18,8 @@
 #                              fails while /home is there but locked: the service then waits
 #   sparrows-home locked       true while /home is set up and locked (sparrows-door asks then)
 #   sparrows-home open-key     open it with the unlock key on stdin (sparrows-door, after a yes)
-# What lives on /home: the message store (lxmd) and the Sparrows page node (nomadnetwork). rnsd's own
+# What lives on /home: the message store (lxmd) and the Sparrows page node (nomadnetwork), and a copy of
+# a nest's uplink settings, put back on a fresh system (sparrows-uplink keep). rnsd's own
 # identity stays on the system side, so the unit relays even while /home is locked.
 # The passphrase is never written on the card. The unlock key that approvers open (sparrows-door) is
 # kept inside /home, so it can be sealed again when the approvers change; outside, only sealed copies.
@@ -56,6 +57,9 @@ services() {                    # start or stop what keeps its data on /home, wh
 		if [ -x "/etc/init.d/$S" ] && /etc/init.d/$S enabled; then /etc/init.d/$S "$1"; fi
 	done
 }
+
+# A nest's uplink: its settings copied into /home, or put back from it. Never stops /home from opening
+uplink() { [ ! -x /usr/sbin/sparrows-uplink ] || /usr/sbin/sparrows-uplink keep </dev/null || true; }
 
 ensure() {
 	[ "$START" -gt 0 ] || return 0
@@ -151,6 +155,7 @@ setup() {
 	move
 	printf '%s' "$KEY" | approvers_key     # the passphrase, still in memory, adds the approvers' slot
 	KEY='' K2=''
+	uplink
 	services start
 	log "/home is set up and open. After each reboot it stays locked until an approver says yes, or: sparrows-unlock"
 }
@@ -168,6 +173,7 @@ open() {
 	fi
 	is_open || mount_home || die "Opened, but can't mount /home."
 	rotate
+	uplink
 	services start
 	log "/home is open"
 }
@@ -328,5 +334,5 @@ case "${1:-}" in
 	ensure) ensure ;;
 	dir) dir "${2:-}" ;;
 	check-image) check_image "${2:-}" ;;
-	*) sed -n '2,22s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	*) sed -n '2,23s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

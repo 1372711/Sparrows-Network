@@ -12,11 +12,13 @@
 #   sparrows-uplink key                    this nest's tunnel key and address, for `sparrows-hub add`
 #   sparrows-uplink off                    forget it all (Wi-Fi, hub, key) and take the uplink down
 # For the system: apply [noreload] (init, radio hotplug), tunnel up|down (iface hotplug), rns (rnsd's
-# init: the hub's block in Reticulum's config), filter (init).
+# init: the hub's block in Reticulum's config), filter (init), keep (sparrows-home, when /home opens).
 # The settings are the owner's (Sparrows Tao, "What can change"): kept in /etc/sparrows/uplink, root
 # only, kept through updates, never in an image. Each is checked when read; a bad one = no uplink, logged.
+# A copy lives in the locked /home (2026-12-28): a card written again or a reset loses /etc, and gets the
+# uplink back, key included, when /home opens. /etc stays the one in use: the uplink works while /home is locked.
 # Status: 2026-12-28 on a Pi 4: home Wi-Fi (WPA2, 2.4 GHz) and tunnel up, Reticulum's
-# link to the hub Up. wpa3 and 5 GHz: not yet tested.
+# link to the hub Up. wpa3 and 5 GHz: not yet tested. The copy in /home: tried on a laptop, not yet on a unit.
 
 R=${SPARROWS_UPLINK_ROOT:-}                # tests only: a folder that stands for /
 OWNER=${SPARROWS_UPLINK_OWNER:-rns}        # rnsd's user: Reticulum's config is its own
@@ -25,6 +27,8 @@ STATION=$R/etc/sparrows/station
 CONF=$R/etc/reticulum/config
 NFT=$R/usr/lib/sparrows/uplink.nft
 RUN=$R/var/run/sparrows
+SAFE=$R/home/.sparrows                     # root's own folder in the locked /home (sparrows-home)
+COPY=$SAFE/uplink
 TABLE='inet sparrows_uplink'
 WG=wgup                                    # the tunnel's device (the filter knows it by this name)
 WUP=wup                                    # the home Wi-Fi client's device (the filter knows it too)
@@ -246,6 +250,45 @@ apply() {
 	return 0
 }
 
+# ---------------------------------------------------------------- the copy in the locked /home
+home_open() { if [ -n "$R" ]; then [ -d "$R/home" ]; else grep -q ' /home ' /proc/mounts; fi; }
+put() {      # put <from> <to>: root only, written whole or not at all
+	( umask 077; mkdir -p "${2%/*}" && cp "$1" "$2.new" && mv -f "$2.new" "$2" )
+}
+# What /etc has goes to the copy; what /etc lacks comes back from it. Returns 0 when something came back.
+# "off" typed while /home was locked left a mark: the copy is forgotten now, never brought back
+keep() {
+	local F S BACK=1
+	built && home_open || return 1
+	if [ -f "$DIR/off" ]; then rm -rf "$COPY" && rm -f "$DIR/off"; fi
+	for S in "wifi.psk wifi" hub wg.key; do      # the Wi-Fi's name and password go together
+		if [ -s "$DIR/${S##* }" ]; then
+			for F in $S; do
+				[ ! -s "$DIR/$F" ] || same "$DIR/$F" "$COPY/$F" 2>/dev/null || put "$DIR/$F" "$COPY/$F" || log "ERROR: $F could not be copied to /home"
+			done
+		elif [ -s "$COPY/${S##* }" ]; then
+			for F in $S; do
+				[ ! -s "$COPY/$F" ] || put "$COPY/$F" "$DIR/$F" || log "ERROR: $F could not be put back from /home"
+			done
+			BACK=0
+		fi
+	done
+	[ "$BACK" != 0 ] || log "uplink settings put back from /home"
+	return $BACK
+}
+cmd_keep() {
+	if keep; then
+		apply
+		if rns; then rns_restart; fi
+	fi
+	return 0
+}
+kept_note() {
+	if [ ! -x "$R/usr/sbin/sparrows-home" ]; then return 0; fi
+	if home_open; then [ ! -d "$COPY" ] || echo "Copy: in /home, for a card written again or a reset"
+	else echo "Copy: /home is locked or not set up; the copy is made or read when it opens"; fi
+}
+
 # ---------------------------------------------------------------- the owner's commands
 need_root() { [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "Run it as root."; }
 need_built() { built || die "This unit has no uplink: its image wasn't built with uplink on a radio (Sparrows Tao, \"An uplink to a hub\")."; }
@@ -269,6 +312,7 @@ cmd_wifi() {
 	save wifi.psk "$P"
 	save wifi "$(printf '%s\n%s' "$NAME" "$S")"
 	echo "Home Wi-Fi set: \"$NAME\" ($S). Its password stays on this unit, root only."
+	if keep && rns; then rns_restart; fi
 	apply
 	echo "Check in a minute: sparrows-uplink status"
 }
@@ -283,10 +327,12 @@ cmd_hub() {
 	key_ok "$3" || die "The hub's key is 44 characters ending with = (sparrows-hub line prints it). Nothing changed."
 	prefix_ok "$4" || die "The tunnel prefix looks like fd12:3456:789a:1 (sparrows-hub line prints it). Nothing changed."
 	save hub "$1 $2 $3 $4"
+	keep || true                               # the key kept in /home, if any, before a new one is made
 	if ! key_ok "$(mykey)"; then
 		( umask 077; wg genkey > "$DIR/wg.key" ) || die "Could not make the tunnel key (wireguard-tools missing?)."
 		echo "This nest's tunnel key is made (it never leaves this unit)."
 	fi
+	keep || true
 	read_hub
 	K=$(pub)
 	echo "Hub set: $1 port $2. On the VPS, as root, once:"
@@ -309,6 +355,11 @@ cmd_off() {
 	need_root
 	tunnel_down
 	rm -rf "$DIR"
+	if home_open; then rm -rf "$COPY"
+	elif [ -x "$R/usr/sbin/sparrows-home" ]; then
+		( umask 077; mkdir -p "$DIR" && : > "$DIR/off" )
+		echo "/home is not open: its copy is forgotten when it opens."
+	fi
 	uci_sync && reload
 	if rns; then rns_restart; fi
 	echo "Uplink off: home Wi-Fi, hub and tunnel key forgotten. On the VPS: sparrows-hub remove <this nest's key>."
@@ -347,6 +398,7 @@ cmd_status() {
 	else
 		echo "Reticulum: no link to the hub"
 	fi
+	kept_note
 }
 
 case "${1:-}" in
@@ -358,6 +410,7 @@ case "${1:-}" in
 	apply)  apply "${2:-}" ;;
 	filter) built || exit 0; filter ;;
 	rns)    rns || true ;;
+	keep)   cmd_keep ;;
 	tunnel) case "${2:-}" in up) tunnel_up ;; down) tunnel_down ;; *) exit 1 ;; esac ;;
-	*)      sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	*)      sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac
