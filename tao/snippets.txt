@@ -922,7 +922,7 @@ sparrows-uplink key                         # that key again, and the nest's add
 sparrows-name 'Reticulum_Node' alone        # or without alone:  "Reticulum_Node (tree-53d0)"
 
 # These settings survive an update. A card written again or a reset: open /home, they come back (the copy
-# in /home/.sparrows/uplink). A nest that runs an image older than 2026-12-28 has no copy yet. Not yet tested on a unit
+# in /home/.sparrows/uplink). A nest that runs an image older than 2026-12-28 has no copy yet. Tested 2026-12-28 (Pi 4)
 sparrows-uplink status                      # last line: the copy, in /home
 # Change the home Wi-Fi or the hub: the same command again. Undo, on the nest (Wi-Fi, hub and key
 # forgotten, the uplink down), then on the VPS: ./hub/sparrows-hub remove <its key>

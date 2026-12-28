@@ -18,7 +18,8 @@
 # A copy lives in the locked /home (2026-12-28): a card written again or a reset loses /etc, and gets the
 # uplink back, key included, when /home opens. /etc stays the one in use: the uplink works while /home is locked.
 # Status: 2026-12-28 on a Pi 4: home Wi-Fi (WPA2, 2.4 GHz) and tunnel up, Reticulum's
-# link to the hub Up. wpa3 and 5 GHz: not yet tested. The copy in /home: tried on a laptop, not yet on a unit.
+# link to the hub Up. wpa3 and 5 GHz: not yet tested. The copy in /home: put back on a new
+# system the same day, /home opened by an approver.
 
 R=${SPARROWS_UPLINK_ROOT:-}                # tests only: a folder that stands for /
 OWNER=${SPARROWS_UPLINK_OWNER:-rns}        # rnsd's user: Reticulum's config is its own
