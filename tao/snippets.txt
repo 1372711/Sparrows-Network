@@ -875,7 +875,7 @@ nano /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
 sed -i 's/amsterdam.connect.reticulum.network/rmap.world/; s/target_port = 4251/target_port = 4242/; s/^\( *autoconnect_discovered_interfaces\) = .*/\1 = 12/' \
     /var/lib/sparrows-hub/reticulum/config && systemctl restart sparrows-hub
 #   The world doesn't see the village (its page node not found by name on rmap.world, "Full list")? A hub
-#   installed before 2026-12-28 can drown the village's announces. Tried on a laptop, not yet on a VPS:
+#   installed before 2026-12-28 can drown the village's announces. Tested on a VPS 2026-12-28:
 C=/var/lib/sparrows-hub/reticulum/config
 sed -i 's/= boundary$/= roaming/' $C
 grep -q ingress_control $C || sed -i 's/^    mode = gateway$/&\n    ingress_control = no/' $C

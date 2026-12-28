@@ -8,11 +8,19 @@
 
 -
 
-Un réseau communautaire qui marche sans Internet. Des stations Wi-Fi fixes le portent à travers le village, et plus tard d'un village au suivant.
+Un réseau libre, que les gens construisent eux-mêmes et qui marche sans Internet. Des stations Wi-Fi fixes le portent à travers un village, puis d'un village au suivant. Il parle Reticulum : votre clé est votre adresse, et le réseau n'appartient à personne.
 
-Vous avez atteint cette page par lui : elle vient d'un petit boîtier tout proche, un arbre ou un nid.
+Cette page vient d'un petit boîtier dans un de ces villages, un arbre ou un nid.
+ - `!Vous êtes tout près`! si vous êtes passé par le Wi-Fi ouvert `!Sparrows`! : voyez « Rejoindre ».
+ - `!Vous êtes loin`! si vous êtes passé par le grand réseau Reticulum. Un village peut choisir de s'y relier ; son propre Wi-Fi reste hors d'Internet. Voyez « Lancer le vôtre ».
 
->>Rejoindre
+>>Lancer le vôtre
+
+De loin, vous ne pouvez pas rejoindre le Wi-Fi de ce village, mais vous pouvez en lancer un chez vous. Un seul Raspberry Pi suffit pour commencer : il peut être à la fois le nid et le Wi-Fi ouvert. Tout est du logiciel libre (licence BSD), fait pour être copié :
+`!https://github.com/1372711/Sparrows-Network`!
+Copiez cette adresse dans un navigateur web : elle est sur Internet. Sans Internet, le manuel et le kit sont au bas de cette page.
+
+>>Rejoindre, tout près
 
 `!1.`! Connectez-vous au Wi-Fi ouvert `!Sparrows`!. Pas de mot de passe, pas de compte.
 `!2.`! Ouvrez `!http://sparrows.lan/`! dans un navigateur : le manuel, le Sparrows Tao.
@@ -21,7 +29,7 @@ Vous avez atteint cette page par lui : elle vient d'un petit boîtier tout proch
 >>Laisser une trace
 
 Vous êtes passé par ici : dites-le. Bonjour, d'où vous venez, ce que vous aimeriez sur ce réseau.
-`!C'est anonyme.`! Pas de nom demandé, pas de compte. Cet arbre ne garde que vos mots : ni qui les a écrits, ni quand, ni d'où. Votre appli ne dit pas à la page qui vous êtes, sauf si vous choisissez de vous identifier.
+`!C'est anonyme.`! Pas de nom demandé, pas de compte. Ce boîtier ne garde que vos mots : ni qui les a écrits, ni quand, ni d'où. Votre appli ne dit pas à la page qui vous êtes, sauf si vous choisissez de vous identifier.
 `<60|message`>
 `[La laisser ici`:/page/guestbook.mu`message|lang=fr]  ·  `[Lire les traces`:/page/guestbook.mu`lang=fr]
 `*Vos mots sont publics : ni nom, ni lieu, rien qui vous désigne.`*
@@ -37,12 +45,12 @@ Les stations portent des noms d'oiseaux :
 
 >>Les règles qu'on garde
 
- - Pas d'Internet sur le réseau, pas de compte, pas de journaux.
+ - Pas d'Internet sur le Wi-Fi du village, pas de compte, pas de journaux.
  - Vous êtes votre clé, pas un identifiant qu'un admin peut supprimer.
  - Un commun : chacun peut ajouter une station ou un arbre. Chaque village garde ses propres clés.
 
 >>Aider
 
-Plantez un arbre, posez une mangeoire, ou apportez un mât. Un ordinateur qui reste allumé peut aussi relayer. Tout est dans le manuel, « Commencer ici ».
+Plantez un arbre, posez une mangeoire, ou apportez un mât. Un ordinateur qui reste allumé peut aussi relayer. Tout est dans le manuel, « Commencer ici ». Les deux fichiers sont lourds pour une liaison radio : de loin, GitHub est plus rapide.
 `[Télécharger le manuel (fichier HTML)`:/file/sparrows-tao.html]
 `[Télécharger le kit : scripts et sources pour construire les stations (.tar.gz)`:/file/sparrows-kit.tar.gz]  ·  `[son SHA-256`:/file/sparrows-kit.tar.gz.sha256]
