@@ -191,7 +191,7 @@ rns_config() {
     # village's own announces (2026-12-28). Only our nests' keys reach this address
     ingress_control = no
     # A nest is behind somebody's home box, and the world's announces grow with the world. 0.04: about 2
-    # announces a second at most, the nearest nodes first, 5 GB a month by estimate (laptop test 2026-12-28).
+    # announces a second at most, the nearest nodes first, 7.8 GB a month (10 minutes measured on a nest, 2026-12-28).
     # Messages, pages, files and path requests are not limited
     announce_cap = 0.04
 
